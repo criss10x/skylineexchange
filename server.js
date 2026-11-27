@@ -8,6 +8,7 @@ const fs = require("fs");
 const express = require("express");
 const compression = require("compression");
 const posRoutes = require("./pos-routes");
+const chartRoutes = require("./chart-routes");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -25,9 +26,9 @@ app.use((req, res, next) => {
   next();
 });
 
-// Canonical URL redirect for static HTML files (exclude /pos and /pos/)
+// Canonical URL redirect for static HTML files (exclude /pos, /pos/, /chart, /chart/)
 app.use((req, res, next) => {
-  if ((req.method === "GET" || req.method === "HEAD") && req.path.endsWith(".html") && !req.path.startsWith("/pos")) {
+  if ((req.method === "GET" || req.method === "HEAD") && req.path.endsWith(".html") && !req.path.startsWith("/pos") && !req.path.startsWith("/chart")) {
     const clean = req.path === "/index.html" ? "/" : req.path.slice(0, -".html".length);
     const query = req.originalUrl.slice(req.path.length);
     return res.redirect(301, clean + query);
@@ -57,6 +58,8 @@ app.get("/health", (req, res) => {
 
 // POS Application and API routes
 app.use(posRoutes);
+// Private Charting Application and API routes
+app.use(chartRoutes);
 
 // Pretty URLs (/contact -> /contact.html) without a static-site generator
 app.use((req, res, next) => {
@@ -74,8 +77,8 @@ app.use((req, res, next) => {
 app.use(
   express.static(PUBLIC_DIR, {
     setHeaders(res, filePath) {
-      // config.js and POS files are meant to be updated without stale caches
-      if (filePath.endsWith("config.js") || filePath.endsWith(".html") || filePath.includes("pos")) {
+      // config.js, POS, and Chart files are meant to be updated without stale caches
+      if (filePath.endsWith("config.js") || filePath.endsWith(".html") || filePath.includes("pos") || filePath.includes("chart")) {
         res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       } else if (/[\\/]vendor[\\/]|[\\/]assets[\\/]/.test(filePath)) {
         res.setHeader("Cache-Control", "public, max-age=604800");

@@ -262,6 +262,33 @@ CREATE TABLE IF NOT EXISTS dttot_list (
 
 try { db.prepare("ALTER TABLE dttot_list ADD COLUMN ref_code TEXT DEFAULT ''").run(); } catch (e) {}
 
+// Tables for private charting (/chart): unlimited drawings and user chart preferences
+db.exec(`
+CREATE TABLE IF NOT EXISTS chart_drawings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  drawing_uid TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL DEFAULT 'ALL',
+  type TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id, drawing_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_chart_drawings_user_sym ON chart_drawings(user_id, symbol);
+
+CREATE TABLE IF NOT EXISTS chart_preferences (
+  user_id INTEGER PRIMARY KEY,
+  watchlist TEXT NOT NULL DEFAULT '[]',
+  last_symbol TEXT NOT NULL DEFAULT 'BINANCE:BTCUSDT',
+  last_timeframe TEXT NOT NULL DEFAULT '1h',
+  indicators TEXT NOT NULL DEFAULT '{}',
+  theme TEXT NOT NULL DEFAULT 'dark',
+  updated_at TEXT NOT NULL
+);
+`);
+
 // Official DTTOT list: data/dttot-list.json (built by tools/dttot-xlsx-to-json.py).
 // Re-synced on start whenever the file changes. Only rows with a Kode Densus (ref_code)
 // are replaced, so entries added by hand in the POS stay.

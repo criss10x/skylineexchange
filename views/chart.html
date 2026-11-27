@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Skyline Chart — Private Trading Workspace</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <meta name="theme-color" content="#040d16">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/chart/chart.css">
+</head>
+<body>
+  <!-- Auth Gate Overlay -->
+  <div id="auth-overlay" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <div class="auth-head">
+        <img src="/assets/favicon.svg" alt="Skyline" class="auth-logo">
+        <div>
+          <h1 id="auth-title">Skyline Chart</h1>
+          <p>Login menggunakan akun POS untuk mengakses chart &amp; garis tersimpan di server.</p>
+        </div>
+      </div>
+      <form id="auth-form" class="auth-form">
+        <div class="field">
+          <label for="auth-username">Username</label>
+          <input id="auth-username" name="username" type="text" autocomplete="username" required placeholder="Masukkan username">
+          <div id="auth-quick-users" class="quick-users"></div>
+        </div>
+        <div class="field">
+          <label for="auth-password">Password</label>
+          <input id="auth-password" name="password" type="password" autocomplete="current-password" required placeholder="Masukkan password">
+        </div>
+        <div id="auth-error" class="auth-error hidden" role="alert"></div>
+        <button type="submit" id="auth-submit" class="btn-primary">Masuk ke Workspace</button>
+      </form>
+      <div class="auth-foot">
+        <a href="/pos" class="link-muted">Buka POS Valas</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-group">
+        <a href="/pos" class="brand-btn" title="Kembali ke POS Valas">
+          <img src="/assets/favicon.svg" alt="Skyline">
+        </a>
+        <button id="btn-symbol-search" class="symbol-trigger" type="button" title="Ganti Simbol (Shortcut: /)">
+          <span id="active-symbol-label" class="sym-name">USD / IDR</span>
+          <span id="active-symbol-code" class="sym-code">YF:USDIDR=X</span>
+          <span class="kbd-hint">/</span>
+        </button>
+        <div class="live-quote" id="top-quote">
+          <span id="top-price" class="mono">—</span>
+          <span id="top-change" class="change-pill">—</span>
+        </div>
+      </div>
+
+      <div class="topbar-group tf-group" role="group" aria-label="Timeframe">
+        <button type="button" class="tf-btn" data-tf="5m">5m</button>
+        <button type="button" class="tf-btn" data-tf="15m">15m</button>
+        <button type="button" class="tf-btn active" data-tf="1h">1H</button>
+        <button type="button" class="tf-btn" data-tf="4h">4H</button>
+        <button type="button" class="tf-btn" data-tf="1d">1D</button>
+        <button type="button" class="tf-btn" data-tf="1w">1W</button>
+      </div>
+
+      <div class="topbar-group right-controls">
+        <div class="dropdown-wrap">
+          <button id="btn-indicators" class="top-btn" type="button" title="Indikator (Volume, EMA, SMA)">
+            <span>Indikator</span>
+            <span id="ind-count-badge" class="mini-badge">3</span>
+          </button>
+          <div id="indicators-popover" class="popover hidden" role="dialog" aria-label="Pengaturan Indikator">
+            <div class="popover-title">Indikator Aktif</div>
+            <label class="ind-row">
+              <input type="checkbox" data-ind="volume" checked>
+              <span class="ind-dot" style="background:#38bdf8"></span>
+              <span>Volume Bars</span>
+            </label>
+            <label class="ind-row">
+              <input type="checkbox" data-ind="ema20" checked>
+              <span class="ind-dot" style="background:#00E2DE"></span>
+              <span>EMA 20</span>
+            </label>
+            <label class="ind-row">
+              <input type="checkbox" data-ind="ema50" checked>
+              <span class="ind-dot" style="background:#f59e0b"></span>
+              <span>EMA 50</span>
+            </label>
+            <label class="ind-row">
+              <input type="checkbox" data-ind="ema200">
+              <span class="ind-dot" style="background:#a855f7"></span>
+              <span>EMA 200</span>
+            </label>
+            <label class="ind-row">
+              <input type="checkbox" data-ind="sma20">
+              <span class="ind-dot" style="background:#22c55e"></span>
+              <span>SMA 20</span>
+            </label>
+            <label class="ind-row">
+              <input type="checkbox" data-ind="sma50">
+              <span class="ind-dot" style="background:#ec4899"></span>
+              <span>SMA 50</span>
+            </label>
+          </div>
+        </div>
+
+        <button id="btn-scale-log" class="top-btn" type="button" title="Skala Logaritmik">Log</button>
+        <button id="btn-scale-fit" class="top-btn" type="button" title="Fit All Data (Reset Zoom)">Fit</button>
+        <button id="btn-screenshot" class="top-btn" type="button" title="Simpan Screenshot PNG">PNG</button>
+
+        <div class="dropdown-wrap">
+          <button id="btn-backup-menu" class="top-btn" type="button" title="Export / Import Gambar JSON">JSON</button>
+          <div id="backup-popover" class="popover hidden">
+            <div class="popover-title">Backup Gambar Simbol Ini</div>
+            <button id="btn-export-json" class="pop-action" type="button">Export Gambar (.json)</button>
+            <button id="btn-import-json" class="pop-action" type="button">Import Gambar (.json)</button>
+            <input id="input-import-json" type="file" accept="application/json,.json" class="hidden">
+          </div>
+        </div>
+
+        <button id="btn-theme" class="top-btn" type="button" title="Ganti Tema Gelap / Terang">Terang</button>
+        <button id="btn-toggle-watchlist" class="top-btn active" type="button" title="Tampilkan / Sembunyikan Watchlist">Watchlist</button>
+
+        <div class="user-chip">
+          <span id="user-display">User</span>
+          <button id="btn-logout" type="button" class="logout-btn" title="Keluar">Keluar</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Left Drawing Tool Rail -->
+      <aside class="tool-rail" aria-label="Alat Gambar">
+        <button type="button" class="tool-btn active" data-tool="select" title="Pilih / Geser (V atau Esc)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3l14 9-6 1.5L9.5 20 5 3z"/></svg>
+          <span class="tool-lbl">Pilih</span>
+        </button>
+        <button type="button" class="tool-btn" data-tool="trendline" title="Trendline (T)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M6.5 16.5L17.5 7.5"/></svg>
+          <span class="tool-lbl">Trend</span>
+        </button>
+        <button type="button" class="tool-btn" data-tool="ray" title="Ray Line - memanjang ke kanan (R)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="17" r="2"/><path d="M6.6 15.6L21 4"/><path d="M16 4h5v5"/></svg>
+          <span class="tool-lbl">Ray</span>
+        </button>
+        <button type="button" class="tool-btn" data-tool="hline" title="Horizontal Line / Support Resistance (H)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h18"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+          <span class="tool-lbl">H-Line</span>
+        </button>
+        <button type="button" class="tool-btn" data-tool="vline" title="Vertical Line (I)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+          <span class="tool-lbl">V-Line</span>
+        </button>
+        <button type="button" class="tool-btn" data-tool="rect" title="Rectangle / Supply-Demand Zone (B)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
+          <span class="tool-lbl">Box</span>
+        </button>
+        <button type="button" class="tool-btn" data-tool="fib" title="Fibonacci Retracement (F)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/><path d="M6 18L18 6" stroke-dasharray="2 2"/></svg>
+          <span class="tool-lbl">Fib</span>
+        </button>
+        <button type="button" class="tool-btn" data-tool="ruler" title="Ruler - Ukur % & Bar (M)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16L16 4l4 4L8 20l-4-4z"/><path d="M10 10l2 2M13 7l2 2M7 13l2 2"/></svg>
+          <span class="tool-lbl">Ukur</span>
+        </button>
+        <button type="button" class="tool-btn" data-tool="text" title="Teks / Catatan (X)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 6h14M12 6v13M8 19h8"/></svg>
+          <span class="tool-lbl">Teks</span>
+        </button>
+
+        <div class="rail-sep"></div>
+
+        <button type="button" id="btn-magnet" class="tool-btn" title="Magnet Snap ke OHLC Candle (G)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M6 8h3M15 8h3"/></svg>
+          <span class="tool-lbl">Magnet</span>
+        </button>
+        <button type="button" id="btn-toggle-visibility" class="tool-btn" title="Sembunyikan / Tampilkan Semua Garis">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
+          <span class="tool-lbl">Lihat</span>
+        </button>
+        <button type="button" id="btn-undo" class="tool-btn" title="Undo Gambar Terakhir (Ctrl+Z)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+          <span class="tool-lbl">Undo</span>
+        </button>
+        <button type="button" id="btn-clear-all" class="tool-btn danger" title="Hapus Semua Garis di Simbol Ini">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+          <span class="tool-lbl">Hapus</span>
+        </button>
+      </aside>
+
+      <!-- Chart Stage -->
+      <main id="chart-stage" class="chart-stage">
+        <!-- OHLC Legend -->
+        <div class="chart-legend" id="chart-legend">
+          <div class="legend-main">
+            <span id="leg-symbol" class="leg-sym">USD / IDR</span>
+            <span id="leg-tf" class="leg-tf">1H</span>
+            <span class="leg-ohlc mono" id="leg-ohlc">
+              <span>O <b id="leg-o">—</b></span>
+              <span>H <b id="leg-h">—</b></span>
+              <span>L <b id="leg-l">—</b></span>
+              <span>C <b id="leg-c">—</b></span>
+              <span id="leg-chg">—</span>
+            </span>
+          </div>
+          <div class="legend-meta">
+            <span id="leg-indicators" class="leg-inds mono"></span>
+            <span id="feed-status" class="status-pill">Memuat...</span>
+            <span id="drawing-counter" class="drawing-pill" title="Tersimpan di server SQLite (tanpa limit)">0 garis</span>
+          </div>
+        </div>
+
+        <!-- Active Tool Hint -->
+        <div id="draw-hint" class="draw-hint hidden"></div>
+
+        <!-- Selected Drawing Inspector -->
+        <div id="drawing-inspector" class="drawing-inspector hidden" role="toolbar" aria-label="Properti Gambar">
+          <span id="insp-type" class="insp-type">Trendline</span>
+          <div class="insp-swatches" id="insp-swatches">
+            <button type="button" class="swatch" data-color="#00E2DE" style="background:#00E2DE" title="Cyan"></button>
+            <button type="button" class="swatch" data-color="#22c55e" style="background:#22c55e" title="Hijau"></button>
+            <button type="button" class="swatch" data-color="#ef4444" style="background:#ef4444" title="Merah"></button>
+            <button type="button" class="swatch" data-color="#f59e0b" style="background:#f59e0b" title="Oranye"></button>
+            <button type="button" class="swatch" data-color="#3b82f6" style="background:#3b82f6" title="Biru"></button>
+            <button type="button" class="swatch" data-color="#a855f7" style="background:#a855f7" title="Ungu"></button>
+            <button type="button" class="swatch" data-color="#f8fafc" style="background:#f8fafc" title="Putih"></button>
+          </div>
+          <input type="color" id="insp-color-picker" class="insp-color" title="Pilih warna custom">
+          <select id="insp-width" class="insp-select" title="Ketebalan garis">
+            <option value="1">1px</option>
+            <option value="2">2px</option>
+            <option value="3">3px</option>
+            <option value="4">4px</option>
+          </select>
+          <select id="insp-style" class="insp-select" title="Gaya garis">
+            <option value="solid">Solid</option>
+            <option value="dashed">Dashed</option>
+            <option value="dotted">Dotted</option>
+          </select>
+          <button type="button" id="insp-edit-text" class="insp-btn" title="Edit Teks / Label">Label</button>
+          <button type="button" id="insp-lock" class="insp-btn" title="Kunci Posisi">Kunci</button>
+          <button type="button" id="insp-delete" class="insp-btn danger" title="Hapus Gambar (Del)">Hapus</button>
+        </div>
+
+        <!-- Chart Loading / Error States -->
+        <div id="chart-state-banner" class="state-banner hidden">
+          <span id="chart-state-msg">Memuat data candlestick...</span>
+          <button type="button" id="btn-retry-load" class="btn-retry hidden">Coba Lagi</button>
+        </div>
+
+        <!-- Lightweight Charts Mount -->
+        <div id="tv-chart" class="tv-chart"></div>
+      </main>
+
+      <!-- Right Watchlist Panel -->
+      <aside id="watchlist-panel" class="watchlist-panel" aria-label="Watchlist">
+        <div class="wl-head">
+          <span>Watchlist</span>
+          <button id="btn-wl-add" class="wl-add-btn" type="button" title="Tambah Simbol ke Watchlist">+ Tambah</button>
+        </div>
+        <div id="watchlist-items" class="watchlist-items"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Symbol Search Modal -->
+  <div id="symbol-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="symbol-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="symbol-modal-title">Cari Simbol (Crypto, Forex, Emas, Saham)</h2>
+        <button type="button" id="btn-close-symbol-modal" class="modal-close" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-search-box">
+        <input id="symbol-search-input" type="text" placeholder="Ketik simbol: BTCUSDT, USDIDR, XAUUSD, EURUSD, BBCA.JK, NVDA...">
+      </div>
+      <div class="modal-cats">
+        <button type="button" class="cat-chip active" data-cat="ALL">Semua</button>
+        <button type="button" class="cat-chip" data-cat="Crypto">Crypto</button>
+        <button type="button" class="cat-chip" data-cat="Forex">Forex</button>
+        <button type="button" class="cat-chip" data-cat="Metal">Emas/Logam</button>
+        <button type="button" class="cat-chip" data-cat="Index">Index/Saham</button>
+      </div>
+      <div id="symbol-search-results" class="symbol-results"></div>
+    </div>
+  </div>
+
+  <!-- Text / Label Input Modal -->
+  <div id="text-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="text-modal-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h2 id="text-modal-title">Catatan / Label</h2>
+        <button type="button" id="btn-close-text-modal" class="modal-close" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="text-modal-form" class="text-form">
+        <input id="text-modal-input" type="text" maxlength="140" placeholder="Contoh: Resistance Kuat / Area Buy">
+        <div class="text-form-actions">
+          <button type="button" id="btn-cancel-text" class="top-btn">Batal</button>
+          <button type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-wrap" class="toast-wrap" aria-live="polite"></div>
+
+  <script src="/vendor/lightweight-charts.standalone.production.js"></script>
+  <script src="/chart/chart-drawings.js"></script>
+  <script src="/chart/chart-app.js"></script>
+</body>
+</html>
