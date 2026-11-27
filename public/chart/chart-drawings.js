@@ -143,6 +143,18 @@
       if (this.requestUpdateFn) this.requestUpdateFn();
     }
 
+    setSeries(newSeries) {
+      if (!newSeries || newSeries === this.series) return;
+      try {
+        if (this.series && typeof this.series.detachPrimitive === 'function') {
+          this.series.detachPrimitive(this.primitive);
+        }
+      } catch (e) {}
+      this.series = newSeries;
+      this.series.attachPrimitive(this.primitive);
+      this.requestRedraw();
+    }
+
     setBars(bars, precision) {
       this.bars = Array.isArray(bars) ? bars : [];
       if (Number.isFinite(precision)) this.precision = precision;

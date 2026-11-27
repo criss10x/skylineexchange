@@ -39,34 +39,41 @@ router.get(['/chart', '/chart/'], (req, res) => {
 
 // ==================== MARKET DATA HELPERS ====================
 const VALID_INTERVALS = new Set(['5m', '15m', '1h', '4h', '1d', '1w']);
+const INTERVAL_SECONDS = {
+  '5m': 300,
+  '15m': 900,
+  '1h': 3600,
+  '4h': 14400,
+  '1d': 86400,
+  '1w': 604800
+};
 const klineCache = new Map();
 const quoteCache = new Map();
 let binanceSymbolsCache = { ts: 0, list: [] };
 
 const DEFAULT_WATCHLIST = [
-  { symbol: 'YF:USDIDR=X', label: 'USD / IDR', category: 'Forex' },
-  { symbol: 'YF:EURUSD=X', label: 'EUR / USD', category: 'Forex' },
-  { symbol: 'YF:AUDIDR=X', label: 'AUD / IDR', category: 'Forex' },
-  { symbol: 'YF:SGDIDR=X', label: 'SGD / IDR', category: 'Forex' },
-  { symbol: 'YF:GBPUSD=X', label: 'GBP / USD', category: 'Forex' },
-  { symbol: 'YF:JPY=X', label: 'USD / JPY', category: 'Forex' },
-  { symbol: 'YF:GC=F', label: 'Gold (COMEX)', category: 'Metal' },
-  { symbol: 'YF:XAUUSD=X', label: 'XAU / USD', category: 'Metal' },
   { symbol: 'BINANCE:BTCUSDT', label: 'BTC / USDT', category: 'Crypto' },
   { symbol: 'BINANCE:ETHUSDT', label: 'ETH / USDT', category: 'Crypto' },
   { symbol: 'BINANCE:SOLUSDT', label: 'SOL / USDT', category: 'Crypto' },
-  { symbol: 'BINANCE:XRPUSDT', label: 'XRP / USDT', category: 'Crypto' }
+  { symbol: 'BINANCE:PAXGUSDT', label: 'PAXG / USDT (Gold)', category: 'Metal' },
+  { symbol: 'YF:GC=F', label: 'Gold (COMEX)', category: 'Metal' },
+  { symbol: 'YF:EURUSD=X', label: 'EUR / USD', category: 'Forex' },
+  { symbol: 'YF:GBPUSD=X', label: 'GBP / USD', category: 'Forex' },
+  { symbol: 'YF:JPY=X', label: 'USD / JPY', category: 'Forex' },
+  { symbol: 'YF:USDIDR=X', label: 'USD / IDR', category: 'Forex' },
+  { symbol: 'YF:AUDIDR=X', label: 'AUD / IDR', category: 'Forex' },
+  { symbol: 'YF:SGDIDR=X', label: 'SGD / IDR', category: 'Forex' }
 ];
 
 const CURATED_CATALOG = [
   ...DEFAULT_WATCHLIST,
   { symbol: 'BINANCE:BNBUSDT', label: 'BNB / USDT', category: 'Crypto' },
+  { symbol: 'BINANCE:XRPUSDT', label: 'XRP / USDT', category: 'Crypto' },
   { symbol: 'BINANCE:DOGEUSDT', label: 'DOGE / USDT', category: 'Crypto' },
   { symbol: 'BINANCE:ADAUSDT', label: 'ADA / USDT', category: 'Crypto' },
   { symbol: 'BINANCE:AVAXUSDT', label: 'AVAX / USDT', category: 'Crypto' },
   { symbol: 'BINANCE:LINKUSDT', label: 'LINK / USDT', category: 'Crypto' },
   { symbol: 'BINANCE:SUIUSDT', label: 'SUI / USDT', category: 'Crypto' },
-  { symbol: 'BINANCE:PAXGUSDT', label: 'PAXG / USDT (Gold)', category: 'Crypto' },
   { symbol: 'YF:EURIDR=X', label: 'EUR / IDR', category: 'Forex' },
   { symbol: 'YF:GBPIDR=X', label: 'GBP / IDR', category: 'Forex' },
   { symbol: 'YF:JPYIDR=X', label: 'JPY / IDR', category: 'Forex' },
@@ -100,7 +107,7 @@ function inferPrecision(bars, ticker) {
   if (/EURUSD|GBPUSD|AUDUSD|NZDUSD|USDCAD|USDCHF/i.test(ticker)) {
     return { precision: 5, minMove: 0.00001 };
   }
-  if (/IDR=X|JPY=X|GC=F|XAUUSD/i.test(ticker)) {
+  if (/IDR=X|JPY=X|GC=F|PAXG/i.test(ticker)) {
     return { precision: 2, minMove: 0.01 };
   }
   const lastClose = bars.length ? bars[bars.length - 1].close : 100;
@@ -125,17 +132,20 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 10000) {
   }
 }
 
-async function fetchBinanceKlines(ticker, interval, limit) {
+async function fetchBinanceKlines(ticker, interval, limit, beforeSec) {
   const safeTicker = encodeURIComponent(ticker.replace(/[^A-Z0-9]/g, ''));
   const safeLimit = Math.min(Math.max(Number(limit) || 500, 50), 1000);
   const hosts = ['https://data-api.binance.vision', 'https://api.binance.com'];
+  const endParam = Number.isFinite(beforeSec) && beforeSec > 0
+    ? `&endTime=${Math.floor(beforeSec - 1) * 1000}`
+    : '';
 
   let raw = null;
   let lastErr = null;
   for (const host of hosts) {
     try {
       raw = await fetchJsonWithTimeout(
-        `${host}/api/v3/klines?symbol=${safeTicker}&interval=${encodeURIComponent(interval)}&limit=${safeLimit}`
+        `${host}/api/v3/klines?symbol=${safeTicker}&interval=${encodeURIComponent(interval)}&limit=${safeLimit}${endParam}`
       );
       if (Array.isArray(raw)) break;
     } catch (err) {
@@ -155,10 +165,12 @@ async function fetchBinanceKlines(ticker, interval, limit) {
       close: Number(k[4]),
       volume: Number(k[5]) || 0
     }))
-    .filter(b => Number.isFinite(b.time) && Number.isFinite(b.open) && Number.isFinite(b.close));
+    .filter(b => Number.isFinite(b.time) && Number.isFinite(b.open) && Number.isFinite(b.close))
+    .filter(b => !Number.isFinite(beforeSec) || b.time < beforeSec);
 
   return {
     bars,
+    hasMore: raw.length >= safeLimit,
     meta: {
       source: 'BINANCE',
       ticker,
@@ -167,40 +179,72 @@ async function fetchBinanceKlines(ticker, interval, limit) {
   };
 }
 
-function aggregateBars4h(hourlyBars) {
-  const buckets = new Map();
-  for (const bar of hourlyBars) {
-    const bucketTime = Math.floor(bar.time / 14400) * 14400;
-    const existing = buckets.get(bucketTime);
-    if (!existing) {
-      buckets.set(bucketTime, {
-        time: bucketTime,
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-        volume: bar.volume
-      });
-    } else {
-      existing.high = Math.max(existing.high, bar.high);
-      existing.low = Math.min(existing.low, bar.low);
-      existing.close = bar.close;
-      existing.volume += bar.volume;
-    }
+function normalizeBucketTime(tsSec, interval) {
+  if (interval === '1w') {
+    // Align to Monday 00:00 UTC (1970-01-05 is Monday = 345600)
+    const offset = 345600;
+    return Math.floor((tsSec - offset) / 604800) * 604800 + offset;
   }
-  return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
+  const step = INTERVAL_SECONDS[interval] || 3600;
+  return Math.floor(tsSec / step) * step;
 }
 
-async function fetchYahooKlines(ticker, interval, limit) {
-  const intervalMap = {
-    '5m': { yfInterval: '5m', range: '1mo' },
-    '15m': { yfInterval: '15m', range: '1mo' },
-    '1h': { yfInterval: '1h', range: '6mo' },
-    '4h': { yfInterval: '1h', range: '1y' },
-    '1d': { yfInterval: '1d', range: '5y' },
-    '1w': { yfInterval: '1wk', range: '10y' }
+async function fetchYahooKlines(ticker, interval, limit, beforeSec) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const safeLimit = Math.min(Math.max(Number(limit) || 500, 50), 1000);
+
+  const yfIntervalMap = {
+    '5m': '5m',
+    '15m': '15m',
+    '1h': '1h',
+    '4h': '1h',
+    '1d': '1d',
+    '1w': '1wk'
   };
-  const cfg = intervalMap[interval] || intervalMap['1h'];
+  const yfInterval = yfIntervalMap[interval] || '1h';
+
+  let queryParams;
+  let reachedMaxHistory = false;
+
+  if (Number.isFinite(beforeSec) && beforeSec > 0) {
+    const period2 = Math.floor(beforeSec);
+    let spanSec;
+    let maxAgeSec = Infinity;
+    if (interval === '5m' || interval === '15m') {
+      spanSec = 20 * 86400;
+      maxAgeSec = 58 * 86400;
+    } else if (interval === '1h' || interval === '4h') {
+      spanSec = 150 * 86400;
+      maxAgeSec = 720 * 86400;
+    } else if (interval === '1d') {
+      spanSec = 5 * 365 * 86400;
+    } else {
+      spanSec = 12 * 365 * 86400;
+    }
+
+    const oldestAllowed = nowSec - maxAgeSec;
+    if (period2 <= oldestAllowed) {
+      return {
+        bars: [],
+        hasMore: false,
+        meta: { source: 'YF', ticker, ...inferPrecision([], ticker) }
+      };
+    }
+    const period1 = Math.max(0, oldestAllowed > 0 ? Math.max(oldestAllowed, period2 - spanSec) : period2 - spanSec);
+    if (period1 <= oldestAllowed && Number.isFinite(maxAgeSec)) reachedMaxHistory = true;
+    queryParams = `interval=${yfInterval}&period1=${period1}&period2=${period2}`;
+  } else {
+    const rangeMap = {
+      '5m': '1mo',
+      '15m': '1mo',
+      '1h': '6mo',
+      '4h': '1y',
+      '1d': '5y',
+      '1w': '10y'
+    };
+    queryParams = `interval=${yfInterval}&range=${rangeMap[interval] || '6mo'}`;
+  }
+
   const encoded = encodeURIComponent(ticker);
   const hosts = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
 
@@ -209,7 +253,7 @@ async function fetchYahooKlines(ticker, interval, limit) {
   for (const host of hosts) {
     try {
       payload = await fetchJsonWithTimeout(
-        `${host}/v8/finance/chart/${encoded}?interval=${cfg.yfInterval}&range=${cfg.range}`,
+        `${host}/v8/finance/chart/${encoded}?${queryParams}`,
         { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } }
       );
       if (payload && payload.chart && Array.isArray(payload.chart.result) && payload.chart.result[0]) {
@@ -222,6 +266,9 @@ async function fetchYahooKlines(ticker, interval, limit) {
 
   const result = payload && payload.chart && payload.chart.result && payload.chart.result[0];
   if (!result) {
+    if (Number.isFinite(beforeSec)) {
+      return { bars: [], hasMore: false, meta: { source: 'YF', ticker, ...inferPrecision([], ticker) } };
+    }
     const yfErr = payload && payload.chart && payload.chart.error && payload.chart.error.description;
     throw new Error(yfErr || `Simbol "${ticker}" tidak ditemukan di Yahoo Finance (${lastErr ? lastErr.message : 'no data'}).`);
   }
@@ -234,7 +281,8 @@ async function fetchYahooKlines(ticker, interval, limit) {
   const closes = quote.close || [];
   const volumes = quote.volume || [];
 
-  const deduped = new Map();
+  // Bucket timestamps strictly onto the interval grid and enforce OHLC invariants
+  const buckets = new Map();
   for (let i = 0; i < timestamps.length; i++) {
     const t = Number(timestamps[i]);
     const o = Number(opens[i]);
@@ -245,16 +293,32 @@ async function fetchYahooKlines(ticker, interval, limit) {
     if (!Number.isFinite(t) || !Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(c)) {
       continue;
     }
-    // For daily/weekly bars normalize to UTC midnight so timeframes align cleanly
-    const normalizedTime = (interval === '1d' || interval === '1w') ? Math.floor(t / 86400) * 86400 : t;
-    deduped.set(normalizedTime, { time: normalizedTime, open: o, high: h, low: l, close: c, volume: v });
+    if (o <= 0 || h <= 0 || l <= 0 || c <= 0) continue;
+
+    const bucketTime = normalizeBucketTime(t, interval);
+    if (Number.isFinite(beforeSec) && bucketTime >= beforeSec) continue;
+
+    const fixedHigh = Math.max(o, h, l, c);
+    const fixedLow = Math.min(o, h, l, c);
+    const existing = buckets.get(bucketTime);
+    if (!existing) {
+      buckets.set(bucketTime, {
+        time: bucketTime,
+        open: o,
+        high: fixedHigh,
+        low: fixedLow,
+        close: c,
+        volume: v
+      });
+    } else {
+      existing.high = Math.max(existing.high, fixedHigh);
+      existing.low = Math.min(existing.low, fixedLow);
+      existing.close = c;
+      existing.volume += v;
+    }
   }
 
-  let bars = Array.from(deduped.values()).sort((a, b) => a.time - b.time);
-  if (interval === '4h') {
-    bars = aggregateBars4h(bars);
-  }
-  const safeLimit = Math.min(Math.max(Number(limit) || 500, 50), 1000);
+  let bars = Array.from(buckets.values()).sort((a, b) => a.time - b.time);
   if (bars.length > safeLimit) {
     bars = bars.slice(bars.length - safeLimit);
   }
@@ -263,6 +327,7 @@ async function fetchYahooKlines(ticker, interval, limit) {
   const prec = inferPrecision(bars, ticker);
   return {
     bars,
+    hasMore: !reachedMaxHistory && bars.length > 0,
     meta: {
       source: 'YF',
       ticker,
@@ -274,21 +339,29 @@ async function fetchYahooKlines(ticker, interval, limit) {
   };
 }
 
-async function getKlinesCached(canonicalSymbol, interval, limit) {
+async function getKlinesCached(canonicalSymbol, interval, limit, beforeSec) {
   const { source, ticker, canonical } = parseSymbol(canonicalSymbol);
   const safeInterval = VALID_INTERVALS.has(interval) ? interval : '1h';
-  const cacheKey = `${canonical}:${safeInterval}:${limit || 500}`;
-  const ttlMs = source === 'BINANCE' ? (safeInterval === '5m' || safeInterval === '15m' ? 8000 : 20000) : 30000;
+  const beforeKey = Number.isFinite(beforeSec) && beforeSec > 0 ? Math.floor(beforeSec) : 'latest';
+  const cacheKey = `${canonical}:${safeInterval}:${limit || 500}:${beforeKey}`;
+  const ttlMs = beforeKey !== 'latest'
+    ? 120000
+    : (source === 'BINANCE' ? (safeInterval === '5m' || safeInterval === '15m' ? 8000 : 20000) : 30000);
+
   const cached = klineCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < ttlMs) {
     return cached.data;
   }
 
   const data = source === 'BINANCE'
-    ? await fetchBinanceKlines(ticker, safeInterval, limit)
-    : await fetchYahooKlines(ticker, safeInterval, limit);
+    ? await fetchBinanceKlines(ticker, safeInterval, limit, Number.isFinite(beforeSec) ? beforeSec : undefined)
+    : await fetchYahooKlines(ticker, safeInterval, limit, Number.isFinite(beforeSec) ? beforeSec : undefined);
 
   klineCache.set(cacheKey, { ts: Date.now(), data });
+  if (klineCache.size > 300) {
+    const oldestKey = klineCache.keys().next().value;
+    klineCache.delete(oldestKey);
+  }
   return data;
 }
 
@@ -364,7 +437,8 @@ router.get('/api/chart/klines', requireAuth, async (req, res) => {
     const symbol = req.query.symbol || 'BINANCE:BTCUSDT';
     const interval = req.query.interval || '1h';
     const limit = Number(req.query.limit) || 500;
-    const result = await getKlinesCached(symbol, interval, limit);
+    const before = req.query.before !== undefined ? Number(req.query.before) : undefined;
+    const result = await getKlinesCached(symbol, interval, limit, Number.isFinite(before) ? before : undefined);
     res.json({ success: true, symbol: parseSymbol(symbol).canonical, interval, ...result });
   } catch (err) {
     res.status(502).json({ success: false, message: err.message });
@@ -608,7 +682,8 @@ const DEFAULT_INDICATORS = {
   ema50: true,
   ema200: false,
   sma20: false,
-  sma50: false
+  sma50: false,
+  chartType: 'candle'
 };
 
 router.get('/api/chart/preferences', requireAuth, (req, res) => {
@@ -619,7 +694,7 @@ router.get('/api/chart/preferences', requireAuth, (req, res) => {
         success: true,
         data: {
           watchlist: DEFAULT_WATCHLIST,
-          lastSymbol: 'YF:USDIDR=X',
+          lastSymbol: 'BINANCE:BTCUSDT',
           lastTimeframe: '1h',
           indicators: DEFAULT_INDICATORS,
           theme: 'dark'
@@ -630,11 +705,19 @@ router.get('/api/chart/preferences', requireAuth, (req, res) => {
     let indicators = DEFAULT_INDICATORS;
     try { watchlist = JSON.parse(row.watchlist); } catch (e) {}
     try { indicators = { ...DEFAULT_INDICATORS, ...JSON.parse(row.indicators) }; } catch (e) {}
+    // Replace legacy broken YF:XAUUSD=X entry if present
+    if (Array.isArray(watchlist)) {
+      watchlist = watchlist.map(w => (
+        w && w.symbol === 'YF:XAUUSD=X'
+          ? { symbol: 'BINANCE:PAXGUSDT', label: 'PAXG / USDT (Gold)', category: 'Metal' }
+          : w
+      ));
+    }
     res.json({
       success: true,
       data: {
         watchlist: Array.isArray(watchlist) && watchlist.length ? watchlist : DEFAULT_WATCHLIST,
-        lastSymbol: row.last_symbol || 'YF:USDIDR=X',
+        lastSymbol: row.last_symbol === 'YF:XAUUSD=X' ? 'YF:GC=F' : (row.last_symbol || 'BINANCE:BTCUSDT'),
         lastTimeframe: row.last_timeframe || '1h',
         indicators,
         theme: row.theme === 'light' ? 'light' : 'dark'
@@ -654,7 +737,7 @@ router.put('/api/chart/preferences', requireAuth, (req, res) => {
       : (existing ? existing.watchlist : JSON.stringify(DEFAULT_WATCHLIST));
     const lastSymbol = body.lastSymbol
       ? parseSymbol(body.lastSymbol).canonical
-      : (existing ? existing.last_symbol : 'YF:USDIDR=X');
+      : (existing ? existing.last_symbol : 'BINANCE:BTCUSDT');
     const lastTimeframe = VALID_INTERVALS.has(body.lastTimeframe)
       ? body.lastTimeframe
       : (existing ? existing.last_timeframe : '1h');

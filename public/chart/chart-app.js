@@ -14,18 +14,24 @@
   const state = {
     token: localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || null,
     user: null,
-    symbol: 'YF:USDIDR=X',
-    symbolLabel: 'USD / IDR',
+    symbol: 'BINANCE:BTCUSDT',
+    symbolLabel: 'BTC / USDT',
     timeframe: '1h',
     theme: 'dark',
+    chartType: 'candle',
+    autoScale: true,
     logScale: false,
     bars: [],
+    barByTime: new Map(),
     precision: 2,
     minMove: 0.01,
+    hasMoreHistory: true,
+    loadingOlder: false,
+    isLoadingChart: false,
     watchlist: [],
     quotes: {},
     drawingCounts: {},
-    indicators: { volume: true, ema20: true, ema50: true, ema200: false, sma20: false, sma50: false },
+    indicators: { volume: true, ema20: true, ema50: true, ema200: false, sma20: false, sma50: false, chartType: 'candle' },
     undoStack: [],
     ws: null,
     pollTimer: null,
@@ -36,6 +42,8 @@
 
   let chart = null;
   let candleSeries = null;
+  let priceLineSeries = null;
+  let priceAreaSeries = null;
   let volumeSeries = null;
   const lineSeriesMap = new Map();
   let drawManager = null;
@@ -73,7 +81,7 @@
     return val.toFixed(Math.min(8, Math.max(0, precision)));
   }
 
-  // ==================== INDICATOR MATH ====================
+  // ==================== INDICATOR & SERIES MATH ====================
   function calcSMA(bars, period) {
     const out = [];
     let sum = 0;
@@ -100,6 +108,67 @@
       out.push({ time: bars[i].time, value: ema });
     }
     return out;
+  }
+
+  function calcHeikinAshi(bars) {
+    const out = [];
+    let prevOpen = 0;
+    let prevClose = 0;
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      const haClose = (b.open + b.high + b.low + b.close) / 4;
+      const haOpen = i === 0 ? (b.open + b.close) / 2 : (prevOpen + prevClose) / 2;
+      const haHigh = Math.max(b.high, haOpen, haClose);
+      const haLow = Math.min(b.low, haOpen, haClose);
+      out.push({ time: b.time, open: haOpen, high: haHigh, low: haLow, close: haClose });
+      prevOpen = haOpen;
+      prevClose = haClose;
+    }
+    return out;
+  }
+
+  function rebuildBarIndex() {
+    state.barByTime.clear();
+    for (const b of state.bars) {
+      state.barByTime.set(b.time, b);
+    }
+  }
+
+  function getActiveMainSeries() {
+    if (state.chartType === 'line') return priceLineSeries;
+    if (state.chartType === 'area') return priceAreaSeries;
+    return candleSeries;
+  }
+
+  function renderMainSeriesData() {
+    if (!chart) return;
+    const pf = { type: 'price', precision: state.precision, minMove: state.minMove };
+
+    candleSeries.applyOptions({ visible: state.chartType === 'candle' || state.chartType === 'heikin', priceFormat: pf });
+    priceLineSeries.applyOptions({ visible: state.chartType === 'line', priceFormat: pf });
+    priceAreaSeries.applyOptions({ visible: state.chartType === 'area', priceFormat: pf });
+
+    if (state.chartType === 'candle') {
+      candleSeries.setData(state.bars);
+      priceLineSeries.setData([]);
+      priceAreaSeries.setData([]);
+    } else if (state.chartType === 'heikin') {
+      candleSeries.setData(calcHeikinAshi(state.bars));
+      priceLineSeries.setData([]);
+      priceAreaSeries.setData([]);
+    } else if (state.chartType === 'line') {
+      candleSeries.setData([]);
+      priceLineSeries.setData(state.bars.map(b => ({ time: b.time, value: b.close })));
+      priceAreaSeries.setData([]);
+    } else if (state.chartType === 'area') {
+      candleSeries.setData([]);
+      priceLineSeries.setData([]);
+      priceAreaSeries.setData(state.bars.map(b => ({ time: b.time, value: b.close })));
+    }
+
+    if (drawManager) {
+      drawManager.setSeries(getActiveMainSeries());
+    }
   }
 
   // ==================== AUTH ====================
@@ -167,6 +236,35 @@
     };
   }
 
+  function syncAutoScaleButton() {
+    if (!chart) return;
+    try {
+      const opts = chart.priceScale('right').options();
+      if (opts && typeof opts.autoScale === 'boolean') {
+        state.autoScale = opts.autoScale;
+        $('btn-scale-auto').classList.toggle('active', state.autoScale);
+      }
+    } catch (e) {}
+  }
+
+  function setAutoScale(enabled) {
+    state.autoScale = !!enabled;
+    $('btn-scale-auto').classList.toggle('active', state.autoScale);
+    if (chart) {
+      chart.priceScale('right').applyOptions({ autoScale: state.autoScale });
+    }
+  }
+
+  function setDefaultVisibleRange() {
+    if (!chart || !state.bars.length) return;
+    const container = $('tv-chart');
+    const visibleBars = Math.min(state.bars.length, Math.max(55, Math.floor((container.clientWidth || 900) / 9)));
+    chart.timeScale().setVisibleLogicalRange({
+      from: Math.max(0, state.bars.length - visibleBars),
+      to: state.bars.length + 6
+    });
+  }
+
   function initChart() {
     const container = $('tv-chart');
     const c = getChartColors(state.theme);
@@ -186,15 +284,31 @@
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal
       },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: true
+      },
+      handleScale: {
+        axisPressedMouseMove: true,
+        mouseWheel: true,
+        pinch: true
+      },
       rightPriceScale: {
         borderColor: c.border,
+        autoScale: true,
         scaleMargins: { top: 0.08, bottom: 0.22 }
       },
       timeScale: {
         borderColor: c.border,
         timeVisible: true,
         secondsVisible: false,
-        rightOffset: 12
+        rightOffset: 10,
+        barSpacing: 9,
+        minBarSpacing: 1.5,
+        fixLeftEdge: false,
+        fixRightEdge: false
       },
       localization: {
         locale: 'id-ID'
@@ -204,9 +318,25 @@
     candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
       upColor: '#22c55e',
       downColor: '#ef4444',
-      borderVisible: false,
+      borderVisible: true,
+      borderUpColor: '#22c55e',
+      borderDownColor: '#ef4444',
       wickUpColor: '#22c55e',
       wickDownColor: '#ef4444'
+    });
+
+    priceLineSeries = chart.addSeries(LightweightCharts.LineSeries, {
+      color: '#00E2DE',
+      lineWidth: 2,
+      visible: false
+    });
+
+    priceAreaSeries = chart.addSeries(LightweightCharts.AreaSeries, {
+      lineColor: '#00E2DE',
+      topColor: 'rgba(0, 226, 222, 0.28)',
+      bottomColor: 'rgba(0, 226, 222, 0.02)',
+      lineWidth: 2,
+      visible: false
     });
 
     volumeSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
@@ -232,15 +362,30 @@
       if (!state.bars.length) return;
       let bar = null;
       if (param && param.time) {
-        bar = param.seriesData.get(candleSeries);
+        bar = state.barByTime.get(param.time) || param.seriesData.get(getActiveMainSeries());
       }
-      if (!bar) bar = state.bars[state.bars.length - 1];
+      if (!bar || bar.open === undefined) bar = state.bars[state.bars.length - 1];
       updateLegendOHLC(bar, param);
     });
 
+    // Infinite backward scroll pagination when user drags left past existing history
+    chart.timeScale().subscribeVisibleLogicalRangeChange((logicalRange) => {
+      if (!logicalRange || state.isLoadingChart || state.loadingOlder || !state.hasMoreHistory || !state.bars.length) {
+        return;
+      }
+      if (logicalRange.from < 20) {
+        loadOlderBars();
+      }
+    });
+
+    // Sync Auto button if user manually drags/double-clicks the right price scale
+    container.addEventListener('mouseup', () => setTimeout(syncAutoScaleButton, 0));
+    container.addEventListener('touchend', () => setTimeout(syncAutoScaleButton, 0));
+    container.addEventListener('dblclick', () => setTimeout(syncAutoScaleButton, 0));
+
     drawManager = new window.SkylineDrawingManager({
       chart,
-      series: candleSeries,
+      series: getActiveMainSeries(),
       container,
       onChange: (list) => {
         $('drawing-counter').textContent = `${list.length} garis`;
@@ -317,7 +462,7 @@
     }
   }
 
-  // ==================== DATA LOADING & LIVE UPDATES ====================
+  // ==================== DATA LOADING, BACKWARD PAGINATION & LIVE UPDATES ====================
   function stopLiveFeed() {
     if (state.ws) {
       try { state.ws.close(); } catch (e) {}
@@ -359,9 +504,7 @@
         } catch (e) {}
       };
       ws.onerror = () => {
-        if (state.ws === ws) {
-          startPollingFallback();
-        }
+        if (state.ws === ws) startPollingFallback();
       };
     } else {
       startPollingFallback();
@@ -374,7 +517,7 @@
     pill.textContent = 'Auto 20s';
     pill.classList.remove('live');
     state.pollTimer = setInterval(() => {
-      if (!document.hidden) loadKlinesOnly();
+      if (!document.hidden) loadLatestRefresh();
     }, 20000);
   }
 
@@ -388,7 +531,18 @@
     } else {
       return;
     }
-    candleSeries.update(bar);
+    state.barByTime.set(bar.time, bar);
+
+    if (state.chartType === 'candle') {
+      candleSeries.update(bar);
+    } else if (state.chartType === 'heikin') {
+      candleSeries.setData(calcHeikinAshi(state.bars));
+    } else if (state.chartType === 'line') {
+      priceLineSeries.update({ time: bar.time, value: bar.close });
+    } else if (state.chartType === 'area') {
+      priceAreaSeries.update({ time: bar.time, value: bar.close });
+    }
+
     if (state.indicators.volume) {
       volumeSeries.update({
         time: bar.time,
@@ -402,24 +556,91 @@
     updateLegendOHLC(bar);
   }
 
-  async function loadKlinesOnly() {
+  async function loadLatestRefresh() {
     try {
-      const res = await api(`/api/chart/klines?symbol=${encodeURIComponent(state.symbol)}&interval=${encodeURIComponent(state.timeframe)}&limit=500`);
-      if (Array.isArray(res.bars) && res.bars.length) {
-        state.bars = res.bars;
-        state.precision = res.meta?.precision ?? 2;
-        state.minMove = res.meta?.minMove ?? 0.01;
-        candleSeries.setData(state.bars);
-        updateIndicatorsSeries();
-        drawManager.setBars(state.bars, state.precision);
-        updateTopQuoteFromBars();
-      }
+      const res = await api(`/api/chart/klines?symbol=${encodeURIComponent(state.symbol)}&interval=${encodeURIComponent(state.timeframe)}&limit=200`);
+      const incoming = res.bars || [];
+      if (!incoming.length) return;
+
+      const map = new Map(state.bars.map(b => [b.time, b]));
+      for (const b of incoming) map.set(b.time, b);
+      state.bars = Array.from(map.values()).sort((a, b) => a.time - b.time);
+      rebuildBarIndex();
+
+      const prevRange = chart.timeScale().getVisibleLogicalRange();
+      renderMainSeriesData();
+      updateIndicatorsSeries();
+      if (prevRange) chart.timeScale().setVisibleLogicalRange(prevRange);
+      drawManager.setBars(state.bars, state.precision);
+      updateTopQuoteFromBars();
     } catch (e) {}
+  }
+
+  async function loadOlderBars() {
+    if (state.loadingOlder || !state.hasMoreHistory || !state.bars.length) return;
+    state.loadingOlder = true;
+    const oldestTime = state.bars[0].time;
+    const reqSymbol = state.symbol;
+    const reqTf = state.timeframe;
+
+    const statusEl = $('feed-status');
+    const prevStatus = statusEl.textContent;
+    statusEl.textContent = 'Muat histori...';
+
+    try {
+      const res = await api(
+        `/api/chart/klines?symbol=${encodeURIComponent(reqSymbol)}&interval=${encodeURIComponent(reqTf)}&limit=500&before=${oldestTime}`
+      );
+      if (reqSymbol !== state.symbol || reqTf !== state.timeframe) return;
+
+      const older = (res.bars || []).filter(b => b.time < oldestTime);
+      if (!older.length) {
+        state.hasMoreHistory = false;
+        return;
+      }
+
+      const prevRange = chart.timeScale().getVisibleLogicalRange();
+      const map = new Map();
+      for (const b of older) map.set(b.time, b);
+      for (const b of state.bars) map.set(b.time, b);
+      const merged = Array.from(map.values()).sort((a, b) => a.time - b.time);
+      const added = merged.length - state.bars.length;
+
+      if (added <= 0) {
+        state.hasMoreHistory = false;
+        return;
+      }
+
+      state.bars = merged;
+      state.hasMoreHistory = !!res.hasMore;
+      rebuildBarIndex();
+      renderMainSeriesData();
+      updateIndicatorsSeries();
+      drawManager.setBars(state.bars, state.precision);
+
+      if (prevRange) {
+        chart.timeScale().setVisibleLogicalRange({
+          from: prevRange.from + added,
+          to: prevRange.to + added
+        });
+      }
+    } catch (e) {
+      // Keep current bars on transient error
+    } finally {
+      state.loadingOlder = false;
+      if (statusEl.textContent === 'Muat histori...') {
+        statusEl.textContent = prevStatus;
+      }
+    }
   }
 
   async function loadChart(symbol, timeframe, label) {
     state.symbol = symbol;
     state.timeframe = timeframe;
+    state.isLoadingChart = true;
+    state.hasMoreHistory = true;
+    state.loadingOlder = false;
+
     if (label) state.symbolLabel = label;
     else {
       const found = state.watchlist.find(w => w.symbol === symbol);
@@ -447,23 +668,24 @@
       ]);
 
       state.bars = kRes.bars || [];
+      state.hasMoreHistory = kRes.hasMore !== false;
       state.precision = kRes.meta?.precision ?? 2;
       state.minMove = kRes.meta?.minMove ?? 0.01;
-
-      candleSeries.applyOptions({
-        priceFormat: { type: 'price', precision: state.precision, minMove: state.minMove }
-      });
+      rebuildBarIndex();
 
       if (!state.bars.length) {
         $('chart-state-msg').textContent = `Belum ada data candlestick untuk ${state.symbol}.`;
         $('btn-retry-load').classList.remove('hidden');
         candleSeries.setData([]);
+        priceLineSeries.setData([]);
+        priceAreaSeries.setData([]);
         volumeSeries.setData([]);
       } else {
         banner.classList.add('hidden');
-        candleSeries.setData(state.bars);
+        renderMainSeriesData();
         updateIndicatorsSeries();
-        chart.timeScale().fitContent();
+        setAutoScale(true);
+        setDefaultVisibleRange();
         updateTopQuoteFromBars();
         updateLegendOHLC(state.bars[state.bars.length - 1]);
       }
@@ -477,12 +699,21 @@
       $('btn-retry-load').classList.remove('hidden');
       banner.classList.remove('hidden');
       $('feed-status').textContent = 'Error';
+    } finally {
+      state.isLoadingChart = false;
     }
   }
 
   function updateIndicatorsSeries() {
     if (!state.bars.length) return;
-    if (state.indicators.volume) {
+    const hasVol = state.indicators.volume && state.bars.some(b => b.volume > 0);
+    if (chart) {
+      chart.priceScale('right').applyOptions({
+        scaleMargins: { top: 0.08, bottom: hasVol ? 0.22 : 0.06 }
+      });
+    }
+
+    if (hasVol) {
       volumeSeries.setData(state.bars.map(b => ({
         time: b.time,
         value: b.volume || 0,
@@ -570,9 +801,15 @@
       const res = await api('/api/chart/preferences');
       const pref = res.data || {};
       state.watchlist = Array.isArray(pref.watchlist) ? pref.watchlist : [];
-      state.symbol = pref.lastSymbol || 'YF:USDIDR=X';
+      state.symbol = pref.lastSymbol || 'BINANCE:BTCUSDT';
       state.timeframe = pref.lastTimeframe || '1h';
-      if (pref.indicators) state.indicators = { ...state.indicators, ...pref.indicators };
+      if (pref.indicators) {
+        state.indicators = { ...state.indicators, ...pref.indicators };
+        if (pref.indicators.chartType) {
+          state.chartType = pref.indicators.chartType;
+          $('chart-type-select').value = state.chartType;
+        }
+      }
       applyTheme(pref.theme || 'dark');
 
       document.querySelectorAll('#indicators-popover input[data-ind]').forEach(inp => {
@@ -583,6 +820,7 @@
 
   async function savePreferences() {
     try {
+      state.indicators.chartType = state.chartType;
       await api('/api/chart/preferences', {
         method: 'PUT',
         body: JSON.stringify({
@@ -756,7 +994,6 @@
 
   // ==================== UI WIRING ====================
   function bindUI() {
-    // Auth form
     $('auth-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const errBox = $('auth-error');
@@ -799,6 +1036,15 @@
         if (btn.dataset.tf === state.timeframe) return;
         loadChart(state.symbol, btn.dataset.tf, state.symbolLabel);
       });
+    });
+
+    // Chart style selector
+    $('chart-type-select').addEventListener('change', (e) => {
+      state.chartType = e.target.value;
+      const prevRange = chart ? chart.timeScale().getVisibleLogicalRange() : null;
+      renderMainSeriesData();
+      if (prevRange) chart.timeScale().setVisibleLogicalRange(prevRange);
+      savePreferences();
     });
 
     // Drawing tool buttons
@@ -892,7 +1138,12 @@
       });
     });
 
-    // Scale, Theme, Screenshot, Watchlist toggle
+    // Auto Scale, Log Scale, Fit, Theme, Screenshot, Watchlist toggle
+    $('btn-scale-auto').addEventListener('click', () => {
+      setAutoScale(!state.autoScale);
+      showToast(state.autoScale ? 'Auto Scale aktif' : 'Auto Scale nonaktif (geser sumbu harga manual)');
+    });
+
     $('btn-scale-log').addEventListener('click', (e) => {
       state.logScale = !state.logScale;
       e.currentTarget.classList.toggle('active', state.logScale);
@@ -901,7 +1152,10 @@
       });
     });
 
-    $('btn-scale-fit').addEventListener('click', () => chart.timeScale().fitContent());
+    $('btn-scale-fit').addEventListener('click', () => {
+      setAutoScale(true);
+      setDefaultVisibleRange();
+    });
 
     $('btn-theme').addEventListener('click', () => {
       applyTheme(state.theme === 'dark' ? 'light' : 'dark');
@@ -1014,6 +1268,8 @@
           e.preventDefault();
           drawManager.deleteSelected();
         }
+      } else if (e.key.toLowerCase() === 'a') {
+        setAutoScale(!state.autoScale);
       } else {
         const map = {
           v: 'select',

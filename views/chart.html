@@ -113,8 +113,16 @@
           </div>
         </div>
 
+        <select id="chart-type-select" class="top-select" title="Tipe Grafik">
+          <option value="candle">Candle</option>
+          <option value="heikin">Heikin Ashi</option>
+          <option value="line">Line</option>
+          <option value="area">Area</option>
+        </select>
+
+        <button id="btn-scale-auto" class="top-btn active" type="button" title="Auto Scale Harga (A)">Auto</button>
         <button id="btn-scale-log" class="top-btn" type="button" title="Skala Logaritmik">Log</button>
-        <button id="btn-scale-fit" class="top-btn" type="button" title="Fit All Data (Reset Zoom)">Fit</button>
+        <button id="btn-scale-fit" class="top-btn" type="button" title="Reset Zoom &amp; Fit Semua Data">Fit</button>
         <button id="btn-screenshot" class="top-btn" type="button" title="Simpan Screenshot PNG">PNG</button>
 
         <div class="dropdown-wrap">

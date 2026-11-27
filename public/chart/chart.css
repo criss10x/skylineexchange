@@ -213,6 +213,19 @@ a:focus-visible {
   color: var(--text-main);
 }
 
+.top-select {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .tf-btn:hover,
 .top-btn:hover {
   background: var(--bg-hover);
