@@ -331,22 +331,36 @@ function processDatabaseTransaction(sheet, tx, dateInfo) {
     }
 
     var targetRowIdx;
-    if (duplicateRowIndex > 0) {
+    var isNewRow = duplicateRowIndex <= 0;
+    if (!isNewRow) {
       targetRowIdx = duplicateRowIndex;
-      sheet.getRange(targetRowIdx, 1, 1, rowValues.length).setValues([rowValues]);
     } else {
       sheet.appendRow(rowValues);
       targetRowIdx = sheet.getLastRow();
       existingData.push(rowValues);
     }
 
-    if (amtCol > 0) sheet.getRange(targetRowIdx, amtCol).setNumberFormat('#,##0.00');
-    if (rateCol > 0) sheet.getRange(targetRowIdx, rateCol).setNumberFormat('#,##0');
-    if (totalCol > 0) sheet.getRange(targetRowIdx, totalCol).setNumberFormat('#,##0');
+    writeDatabaseRow(sheet, targetRowIdx, rowValues, isNewRow);
+
+    if (amtCol > 0) sheet.getRange(targetRowIdx, amtCol).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
+    if (rateCol > 0) sheet.getRange(targetRowIdx, rateCol).setNumberFormat('#,##0').setHorizontalAlignment('right');
+    if (totalCol > 0) sheet.getRange(targetRowIdx, totalCol).setNumberFormat('#,##0').setHorizontalAlignment('right');
     count++;
   }
 
   return count;
+}
+
+function writeDatabaseRow(sheet, rowIdx, rowValues, isNewRow) {
+  var range = sheet.getRange(rowIdx, 1, 1, rowValues.length);
+  if (!isNewRow) range.setValues([rowValues]);
+  range.setFontWeight('normal');
+  var inheritedBg = String(range.getBackground() || '').toLowerCase();
+  if (isNewRow || inheritedBg === '#134e4a') {
+    range.setBackground(null);
+    range.setFontColor('#000000');
+    range.setHorizontalAlignment('left');
+  }
 }
 
 function ensureDatabaseHeaderRow(sheet) {
@@ -410,9 +424,18 @@ function isSameBuySellRow(cellNote, existingNotes, existingName, existingCurr, e
   return false;
 }
 
+function writeTemplateRow(sheet, rowIdx, values, receiptNo, clearBg) {
+  var range = sheet.getRange(rowIdx, 1, 1, values.length);
+  range.setValues([values]);
+  range.setFontWeight('normal');
+  if (clearBg) range.setBackground(null);
+  if (receiptNo) sheet.getRange(rowIdx, 1).setNote(receiptNo);
+}
+
 function writeBuyRow(sheet, data) {
   var lastRow = sheet.getLastRow();
   var dataRange = sheet.getRange(1, 1, Math.max(lastRow, 30), 8).getValues();
+  var values = [data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes, data.komisi];
 
   var totalRowIdx = -1;
   for (var r = 0; r < dataRange.length; r++) {
@@ -429,11 +452,7 @@ function writeBuyRow(sheet, data) {
     if (i < dataRange.length) {
       var cellNote = (notesCol[i] && notesCol[i][0]) ? String(notesCol[i][0]) : '';
       if (isSameBuySellRow(cellNote, String(dataRange[i][6] || ''), String(dataRange[i][1] || '').trim(), String(dataRange[i][2] || '').trim(), Number(dataRange[i][4]) || 0, data)) {
-        var targetRow = i + 1;
-        sheet.getRange(targetRow, 1, 1, 8).setValues([[
-          data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes, data.komisi
-        ]]);
-        if (data.receipt_no) sheet.getRange(targetRow, 1).setNote(data.receipt_no);
+        writeTemplateRow(sheet, i + 1, values, data.receipt_no, false);
         return;
       }
     }
@@ -452,19 +471,13 @@ function writeBuyRow(sheet, data) {
   }
 
   if (emptySlotIdx > 0) {
-    sheet.getRange(emptySlotIdx, 1, 1, 8).setValues([[
-      data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes, data.komisi
-    ]]);
-    if (data.receipt_no) sheet.getRange(emptySlotIdx, 1).setNote(data.receipt_no);
+    writeTemplateRow(sheet, emptySlotIdx, values, data.receipt_no, false);
   } else if (totalRowIdx > 0) {
     sheet.insertRowBefore(totalRowIdx);
-    sheet.getRange(totalRowIdx, 1, 1, 8).setValues([[
-      data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes, data.komisi
-    ]]);
-    if (data.receipt_no) sheet.getRange(totalRowIdx, 1).setNote(data.receipt_no);
+    writeTemplateRow(sheet, totalRowIdx, values, data.receipt_no, true);
   } else {
-    sheet.appendRow([data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes, data.komisi]);
-    if (data.receipt_no) sheet.getRange(sheet.getLastRow(), 1).setNote(data.receipt_no);
+    sheet.appendRow(values);
+    writeTemplateRow(sheet, sheet.getLastRow(), values, data.receipt_no, true);
   }
 }
 
@@ -472,6 +485,7 @@ function writeSellRow(sheet, data) {
   var lastRow = sheet.getLastRow();
   var maxScan = Math.max(lastRow, 50);
   var dataRange = sheet.getRange(1, 1, maxScan, 8).getValues();
+  var values = [data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes];
 
   var sellHeaderIdx = -1;
   var sellDataStartIdx = -1;
@@ -493,8 +507,8 @@ function writeSellRow(sheet, data) {
   if (sellHeaderIdx === -1) {
     sheet.appendRow(['SELL FOREIGN CURRENCY']);
     sheet.appendRow(['DATE', 'NAME', 'CURRENCY', 'RATE', 'AMOUNT', 'TOTAL (RP)', 'NOTES']);
-    sheet.appendRow([data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes]);
-    if (data.receipt_no) sheet.getRange(sheet.getLastRow(), 1).setNote(data.receipt_no);
+    sheet.appendRow(values);
+    writeTemplateRow(sheet, sheet.getLastRow(), values, data.receipt_no, true);
     return;
   }
 
@@ -505,11 +519,7 @@ function writeSellRow(sheet, data) {
     if (i < dataRange.length) {
       var cellNote = (notesCol[i] && notesCol[i][0]) ? String(notesCol[i][0]) : '';
       if (isSameBuySellRow(cellNote, String(dataRange[i][6] || ''), String(dataRange[i][1] || '').trim(), String(dataRange[i][2] || '').trim(), Number(dataRange[i][4]) || 0, data)) {
-        var targetRow = i + 1;
-        sheet.getRange(targetRow, 1, 1, 7).setValues([[
-          data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes
-        ]]);
-        if (data.receipt_no) sheet.getRange(targetRow, 1).setNote(data.receipt_no);
+        writeTemplateRow(sheet, i + 1, values, data.receipt_no, false);
         return;
       }
     }
@@ -528,16 +538,10 @@ function writeSellRow(sheet, data) {
   }
 
   if (emptySlotIdx > 0) {
-    sheet.getRange(emptySlotIdx, 1, 1, 7).setValues([[
-      data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes
-    ]]);
-    if (data.receipt_no) sheet.getRange(emptySlotIdx, 1).setNote(data.receipt_no);
+    writeTemplateRow(sheet, emptySlotIdx, values, data.receipt_no, false);
   } else {
     sheet.insertRowBefore(sellEndIdx);
-    sheet.getRange(sellEndIdx, 1, 1, 7).setValues([[
-      data.date, data.name, data.currency, data.rate, data.amount, data.total_rp, data.notes
-    ]]);
-    if (data.receipt_no) sheet.getRange(sellEndIdx, 1).setNote(data.receipt_no);
+    writeTemplateRow(sheet, sellEndIdx, values, data.receipt_no, true);
   }
 }
 
@@ -564,16 +568,21 @@ function cleanTemplateSheet(sheet) {
     var inBuy = true;
     for (var r = 1; r < data.length; r++) {
       var colA = String(data[r][0] || '').trim().toUpperCase();
-      if (colA === 'TOTAL' || colA.indexOf('SELL FOREIGN') !== -1) {
+      if (colA === 'TOTAL') {
         inBuy = false;
+        continue; // Keep BUY TOTAL row and =SUM() formula intact
+      }
+      if (colA.indexOf('SELL FOREIGN') !== -1) {
+        inBuy = false;
+        continue;
       }
       if (colA.indexOf('MODAL AWAL') !== -1) break;
       if (inBuy && r >= 1) {
-        sheet.getRange(r + 1, 2, 1, 7).clearContent();
-        sheet.getRange(r + 1, 1).clearNote();
-      } else if (!inBuy && colA.indexOf('SELL FOREIGN') === -1 && colA !== 'DATE') {
-        sheet.getRange(r + 1, 2, 1, 6).clearContent();
-        sheet.getRange(r + 1, 1).clearNote();
+        sheet.getRange(r + 1, 2, 1, 7).clearContent().setFontWeight('normal');
+        sheet.getRange(r + 1, 1).clearNote().setFontWeight('normal');
+      } else if (!inBuy && colA !== 'DATE') {
+        sheet.getRange(r + 1, 2, 1, 6).clearContent().setFontWeight('normal');
+        sheet.getRange(r + 1, 1).clearNote().setFontWeight('normal');
       }
     }
   } catch (err) {
