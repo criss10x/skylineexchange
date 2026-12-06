@@ -10,6 +10,8 @@
  * 2. Format Database Lengkap (DATE, CUSTOMER NAME, ..., INVOICE NUMBER, CURRENCY, AMOUNT, BUY RATE, TOTAL IDR, dst.)
  */
 
+var SCRIPT_VERSION = 'v2.3';
+
 var CORE_HEADERS = [
   'DATE',
   'CUSTOMER NAME',
@@ -52,10 +54,11 @@ function doGet(e) {
   return jsonResponse({
     success: true,
     status: 'ONLINE',
+    script_version: SCRIPT_VERSION,
     spreadsheet_title: ss.getName(),
     spreadsheet_id: ss.getId(),
     available_tabs: sheets,
-    message: 'Skyline Exchange POS Webhook siap menerima sinkronisasi per tab tanggal.'
+    message: 'Skyline Exchange POS Webhook siap menerima sinkronisasi per tab tanggal [' + SCRIPT_VERSION + '].'
   });
 }
 
@@ -75,11 +78,12 @@ function doPost(e) {
       return jsonResponse({
         success: true,
         status: 'CONNECTED',
+        script_version: SCRIPT_VERSION,
         spreadsheet_title: ss.getName(),
         spreadsheet_id: ss.getId(),
         total_tabs: sheets.length,
         tabs: sheets.slice(0, 15),
-        message: 'Koneksi ke Google Sheets "' + ss.getName() + '" Berhasil!'
+        message: 'Koneksi ke Google Sheets "' + ss.getName() + '" Berhasil! [' + SCRIPT_VERSION + ']'
       });
     }
 
@@ -115,10 +119,11 @@ function doPost(e) {
 
     return jsonResponse({
       success: true,
+      script_version: SCRIPT_VERSION,
       processed: totalRowsProcessed,
       sheet_name: tabNames.join(', '),
       tabs_summary: tabSummary,
-      message: 'Berhasil mencatat ' + totalRowsProcessed + ' baris transaksi ke Google Sheets (' + tabSummary + ').'
+      message: 'Berhasil mencatat ' + totalRowsProcessed + ' baris transaksi ke Google Sheets (' + tabSummary + ') [' + SCRIPT_VERSION + '].'
     });
   } catch (error) {
     return jsonResponse({
@@ -300,7 +305,9 @@ function processDatabaseTransaction(sheet, tx, dateInfo) {
 
   var amtCol = headers.indexOf('AMOUNT') + 1;
   var rateCol = headers.indexOf('BUY RATE') + 1;
+  if (rateCol <= 0) rateCol = headers.indexOf('RATE') + 1;
   var totalCol = headers.indexOf('TOTAL IDR') + 1;
+  if (totalCol <= 0) totalCol = headers.indexOf('TOTAL (RP)') + 1;
 
   var count = 0;
   for (var j = 0; j < items.length; j++) {
@@ -315,8 +322,8 @@ function processDatabaseTransaction(sheet, tx, dateInfo) {
       var colName = headers[c];
       if (colName === 'CURRENCY') rowValues.push(curr);
       else if (colName === 'AMOUNT') rowValues.push(amount);
-      else if (colName === 'BUY RATE') rowValues.push(rate);
-      else if (colName === 'TOTAL IDR') rowValues.push(totalIdr);
+      else if (colName === 'BUY RATE' || colName === 'RATE' || colName === 'KURS') rowValues.push(rate);
+      else if (colName === 'TOTAL IDR' || colName === 'TOTAL (RP)') rowValues.push(totalIdr);
       else rowValues.push(baseFields.hasOwnProperty(colName) ? baseFields[colName] : '');
     }
 
@@ -342,8 +349,8 @@ function processDatabaseTransaction(sheet, tx, dateInfo) {
 
     writeDatabaseRow(sheet, targetRowIdx, rowValues, isNewRow);
 
-    if (amtCol > 0) sheet.getRange(targetRowIdx, amtCol).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
-    if (rateCol > 0) sheet.getRange(targetRowIdx, rateCol).setNumberFormat('#,##0').setHorizontalAlignment('right');
+    if (amtCol > 0) sheet.getRange(targetRowIdx, amtCol).setNumberFormat(numFormatFor(amount)).setHorizontalAlignment('right');
+    if (rateCol > 0) sheet.getRange(targetRowIdx, rateCol).setNumberFormat(numFormatFor(rate)).setHorizontalAlignment('right');
     if (totalCol > 0) sheet.getRange(targetRowIdx, totalCol).setNumberFormat('#,##0').setHorizontalAlignment('right');
     count++;
   }
@@ -351,10 +358,31 @@ function processDatabaseTransaction(sheet, tx, dateInfo) {
   return count;
 }
 
+function numFormatFor(val) {
+  var n = Number(val) || 0;
+  return (Math.round(n) !== n) ? '#,##0.00' : '#,##0';
+}
+
+function clearBoldStyle(range, colCount) {
+  range.setFontWeight('normal');
+  var weights = [];
+  for (var i = 0; i < colCount; i++) weights.push('normal');
+  if (typeof range.setFontWeights === 'function') {
+    range.setFontWeights([weights]);
+  }
+  try {
+    if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newTextStyle === 'function' && typeof range.setTextStyle === 'function') {
+      range.setTextStyle(SpreadsheetApp.newTextStyle().setBold(false).build());
+    }
+  } catch (e) {
+    // Abaikan bila sel bukan teks standar
+  }
+}
+
 function writeDatabaseRow(sheet, rowIdx, rowValues, isNewRow) {
   var range = sheet.getRange(rowIdx, 1, 1, rowValues.length);
   if (!isNewRow) range.setValues([rowValues]);
-  range.setFontWeight('normal');
+  clearBoldStyle(range, rowValues.length);
   var inheritedBg = String(range.getBackground() || '').toLowerCase();
   if (isNewRow || inheritedBg === '#134e4a') {
     range.setBackground(null);
@@ -426,8 +454,19 @@ function isSameBuySellRow(cellNote, existingNotes, existingName, existingCurr, e
 
 function writeTemplateRow(sheet, rowIdx, values, receiptNo, clearBg) {
   var range = sheet.getRange(rowIdx, 1, 1, values.length);
+  var formats = ['@', '@', '@', numFormatFor(values[3]), numFormatFor(values[4]), '#,##0', '@'];
+  if (values.length >= 8) formats.push('@');
+  if (typeof range.setNumberFormats === 'function') {
+    range.setNumberFormats([formats.slice(0, values.length)]);
+  }
   range.setValues([values]);
-  range.setFontWeight('normal');
+  clearBoldStyle(range, values.length);
+  sheet.getRange(rowIdx, 1).setNumberFormat('@').setHorizontalAlignment('left');
+  sheet.getRange(rowIdx, 2).setNumberFormat('@').setHorizontalAlignment('left');
+  sheet.getRange(rowIdx, 3).setNumberFormat('@').setHorizontalAlignment('center');
+  sheet.getRange(rowIdx, 4).setNumberFormat(numFormatFor(values[3])).setHorizontalAlignment('right');
+  sheet.getRange(rowIdx, 5).setNumberFormat(numFormatFor(values[4])).setHorizontalAlignment('right');
+  sheet.getRange(rowIdx, 6).setNumberFormat('#,##0').setHorizontalAlignment('right');
   if (clearBg) range.setBackground(null);
   if (receiptNo) sheet.getRange(rowIdx, 1).setNote(receiptNo);
 }
@@ -578,11 +617,17 @@ function cleanTemplateSheet(sheet) {
       }
       if (colA.indexOf('MODAL AWAL') !== -1) break;
       if (inBuy && r >= 1) {
-        sheet.getRange(r + 1, 2, 1, 7).clearContent().setFontWeight('normal');
-        sheet.getRange(r + 1, 1).clearNote().setFontWeight('normal');
+        var buyClear = sheet.getRange(r + 1, 2, 1, 7).clearContent();
+        clearBoldStyle(buyClear, 7);
+        var buyColA = sheet.getRange(r + 1, 1).clearNote();
+        clearBoldStyle(buyColA, 1);
+        sheet.getRange(r + 1, 4, 1, 3).setNumberFormat('#,##0');
       } else if (!inBuy && colA !== 'DATE') {
-        sheet.getRange(r + 1, 2, 1, 6).clearContent().setFontWeight('normal');
-        sheet.getRange(r + 1, 1).clearNote().setFontWeight('normal');
+        var sellClear = sheet.getRange(r + 1, 2, 1, 6).clearContent();
+        clearBoldStyle(sellClear, 6);
+        var sellColA = sheet.getRange(r + 1, 1).clearNote();
+        clearBoldStyle(sellColA, 1);
+        sheet.getRange(r + 1, 4, 1, 3).setNumberFormat('#,##0');
       }
     }
   } catch (err) {
