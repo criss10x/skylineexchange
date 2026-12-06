@@ -39,12 +39,18 @@ function storeWallClock(value) {
   return new Date(value).toLocaleString('sv-SE', { timeZone: STORE_TZ }).replace(' ', 'T');
 }
 
-// Google Sheets rows: "date" is the store day (13-Nov-2026). created_at goes as store wall-clock time, so
-// an Apps Script that still formats created_at itself (any script time zone) also lands on the right day.
+// Google Sheets rows: "date" is the store day (13-Nov-2026) and day_tab ("1"-"31") avoids timezone drift.
+// created_at goes as store wall-clock time so older Apps Scripts also resolve the right Bali day.
 function forSheets(tx) {
   if (!tx || !tx.created_at || isNaN(new Date(tx.created_at).getTime())) return tx;
   const [y, m, d] = storeDate(tx.created_at).split('-');
-  return { ...tx, date: `${d}-${SHEET_MONTHS[Number(m) - 1]}-${y}`, created_at: storeWallClock(tx.created_at) };
+  return {
+    ...tx,
+    date: `${d}-${SHEET_MONTHS[Number(m) - 1]}-${y}`,
+    store_day: `${y}-${m}-${d}`,
+    day_tab: String(Number(d)),
+    created_at: storeWallClock(tx.created_at)
+  };
 }
 
 async function sendToGoogleSheets(url, payload) {
@@ -589,6 +595,16 @@ router.post('/api/transactions', requireAuth, (req, res) => {
       return res.status(400).json({ success: false, message: 'Data transaksi tidak lengkap' });
     }
 
+    if (req.body.is_tkm) {
+      const rawInd = req.body.tkm_indicators;
+      const list = Array.isArray(rawInd)
+        ? rawInd.filter(Boolean)
+        : (typeof rawInd === 'string' ? (() => { try { const p = JSON.parse(rawInd); return Array.isArray(p) ? p : []; } catch { return rawInd.split(',').filter(Boolean); } })() : []);
+      if (list.length === 0) {
+        return res.status(400).json({ success: false, message: 'Minimal satu indikator TKM wajib dipilih.' });
+      }
+    }
+
     // Bank Indonesia Compliance Check: DTTOT Real-Time Enforcement (Freeze Without Delay)
     const dttotMatch = findDttotMatch(customer_name);
     if (dttotMatch) {
@@ -708,6 +724,11 @@ router.post('/api/transactions', requireAuth, (req, res) => {
         underlying_type: underlying_type ? underlying_type.trim() : '',
         underlying_doc_no: underlying_doc_no ? underlying_doc_no.trim() : '',
         dttot_check_status: 'CLEARED',
+        payment_method: req.body.payment_method || 'TUNAI',
+        payment_ref: req.body.payment_ref || '',
+        is_tkm: req.body.is_tkm ? 1 : 0,
+        tkm_indicators: req.body.tkm_indicators || [],
+        tkm_notes: req.body.tkm_notes || '',
         teller_name: teller_name || 'TELLER',
         total_idr: Number(total_idr) || 0,
         paid_amount: Number(paid_amount) || 0,
@@ -1524,26 +1545,35 @@ function entriesBetween(from, to) {
   return db.prepare('SELECT * FROM cash_entries WHERE day BETWEEN ? AND ? ORDER BY day, id').all(from, to);
 }
 
-// Rupiah paid for purchases and received for sales between two store days
-function valasCash(from, to) {
-  if (to < from) return { buy: 0, sell: 0 };
+// Split valas settlements: cash goes to Kas Harian, non-cash (transfer/QRIS/card/e-wallet) goes to Buku Bank.
+const IS_CASH_METHOD_SQL = "COALESCE(NULLIF(TRIM(UPPER(t.payment_method)), ''), 'TUNAI') = 'TUNAI'";
+function valasSettlement(from, to) {
+  if (to < from) return { cashBuy: 0, cashSell: 0, bankBuy: 0, bankSell: 0 };
   const r = db.prepare(`SELECT
-      COALESCE(SUM(CASE WHEN t.type = 'BELI' THEN ti.subtotal_idr END), 0) AS buy,
-      COALESCE(SUM(CASE WHEN t.type = 'JUAL' THEN ti.subtotal_idr END), 0) AS sell
+      COALESCE(SUM(CASE WHEN t.type = 'BELI' AND ${IS_CASH_METHOD_SQL} THEN ti.subtotal_idr END), 0) AS cashBuy,
+      COALESCE(SUM(CASE WHEN t.type = 'JUAL' AND ${IS_CASH_METHOD_SQL} THEN ti.subtotal_idr END), 0) AS cashSell,
+      COALESCE(SUM(CASE WHEN t.type = 'BELI' AND NOT (${IS_CASH_METHOD_SQL}) THEN ti.subtotal_idr END), 0) AS bankBuy,
+      COALESCE(SUM(CASE WHEN t.type = 'JUAL' AND NOT (${IS_CASH_METHOD_SQL}) THEN ti.subtotal_idr END), 0) AS bankSell
     FROM transactions t JOIN transaction_items ti ON ti.transaction_id = t.id
     WHERE ${STORE_DAY_SQL_T} BETWEEN ? AND ?`).get(from, to);
-  return { buy: Number(r.buy) || 0, sell: Number(r.sell) || 0 };
+  return {
+    cashBuy: Number(r.cashBuy) || 0,
+    cashSell: Number(r.cashSell) || 0,
+    bankBuy: Number(r.bankBuy) || 0,
+    bankSell: Number(r.bankSell) || 0
+  };
 }
 
 function kasAt(day, o = finOpening()) {
   if (day < o.start) return o.fin_cash_open;
-  const v = valasCash(o.start, day);
-  return o.fin_cash_open - v.buy + v.sell + entriesBetween(o.start, day).reduce((a, e) => a + kasEffect(e), 0);
+  const v = valasSettlement(o.start, day);
+  return o.fin_cash_open - v.cashBuy + v.cashSell + entriesBetween(o.start, day).reduce((a, e) => a + kasEffect(e), 0);
 }
 
 function bankAt(day, o = finOpening()) {
   if (day < o.start) return o.fin_bank_open;
-  return o.fin_bank_open + entriesBetween(o.start, day).reduce((a, e) => a + bankEffect(e), 0);
+  const v = valasSettlement(o.start, day);
+  return o.fin_bank_open - v.bankBuy + v.bankSell + entriesBetween(o.start, day).reduce((a, e) => a + bankEffect(e), 0);
 }
 
 const sumEntries = (list, kind, category) => list.filter(e => e.kind === kind && (category == null || e.category === category)).reduce((a, e) => a + e.amount, 0);
@@ -1644,12 +1674,12 @@ router.get('/api/finance/kas-harian', requireAuth, (req, res) => {
     const { start, end } = reportPeriod(req.query);
     const o = finOpening();
     const from = start < o.start ? o.start : start;
-    const v = valasCash(from, end);
+    const v = valasSettlement(from, end);
     const list = entriesBetween(from, end);
     const k = (kind, cat) => sumEntries(list, kind, cat);
     const groups = [
-      { code: 400, name: 'Pembelian', lines: [{ code: 401, name: 'Valuta Asing / BN', kredit: v.buy }, { code: 402, name: 'Traveller Cheque / TC', kredit: 0 }] },
-      { code: 500, name: 'Penjualan', lines: [{ code: 501, name: 'Valuta Asing / BN', debet: v.sell }, { code: 502, name: 'Traveller Cheque / TC', debet: 0 }] },
+      { code: 400, name: 'Pembelian', lines: [{ code: 401, name: 'Valuta Asing / BN (Tunai)', kredit: v.cashBuy }, { code: 402, name: 'Traveller Cheque / TC', kredit: 0 }] },
+      { code: 500, name: 'Penjualan', lines: [{ code: 501, name: 'Valuta Asing / BN (Tunai)', debet: v.cashSell }, { code: 502, name: 'Traveller Cheque / TC', debet: 0 }] },
       { code: 600, name: 'Biaya Operasional', lines: [
         { code: 601, name: 'Gaji / Tunjangan Karyawan', kredit: k('BIAYA', 'GAJI') },
         { code: 602, name: 'Sewa', kredit: k('BIAYA', 'SEWA') },
@@ -1705,11 +1735,32 @@ router.get('/api/finance/buku-bank', requireAuth, (req, res) => {
     const from = start < o.start ? o.start : start;
     const names = { SETOR_BANK: 'Setoran dari kas', TARIK_BANK: 'Penarikan ke kas', BANK_BUNGA: 'Pendapatan bunga bank', BANK_ADMIN: 'Biaya administrasi bank' };
     const opening = bankAt(prevDay(from), o);
-    let saldo = opening;
-    const rows = entriesBetween(from, end).filter(e => bankEffect(e) !== 0).map(e => {
+    const manualRows = entriesBetween(from, end).filter(e => bankEffect(e) !== 0).map(e => {
       const d = bankEffect(e);
-      saldo += d;
-      return { day: e.day, name: names[e.kind] || e.kind, description: e.description, debet: d > 0 ? d : 0, kredit: d < 0 ? -d : 0, saldo };
+      return { day: e.day, seq: e.id, name: names[e.kind] || e.kind, description: e.description, debet: d > 0 ? d : 0, kredit: d < 0 ? -d : 0 };
+    });
+    const bankValas = end < from ? [] : db.prepare(`
+      SELECT ${STORE_DAY_SQL_T} AS day, t.type,
+        COALESCE(NULLIF(TRIM(UPPER(t.payment_method)), ''), 'TRANSFER') AS method,
+        COUNT(DISTINCT t.id) AS tx_count,
+        COALESCE(SUM(ti.subtotal_idr), 0) AS total_idr
+      FROM transactions t JOIN transaction_items ti ON ti.transaction_id = t.id
+      WHERE ${STORE_DAY_SQL_T} BETWEEN ? AND ? AND NOT (${IS_CASH_METHOD_SQL})
+      GROUP BY day, t.type, method
+      ORDER BY day, t.type, method
+    `).all(from, end).map(r => ({
+      day: r.day,
+      seq: 0,
+      name: r.type === 'JUAL' ? `Penjualan Valas (${r.method})` : `Pembelian Valas (${r.method})`,
+      description: `${r.tx_count} transaksi non-tunai`,
+      debet: r.type === 'JUAL' ? Number(r.total_idr) || 0 : 0,
+      kredit: r.type === 'BELI' ? Number(r.total_idr) || 0 : 0
+    }));
+    const combined = [...manualRows, ...bankValas].sort((a, b) => a.day.localeCompare(b.day) || a.seq - b.seq);
+    let saldo = opening;
+    const rows = combined.map(r => {
+      saldo += r.debet - r.kredit;
+      return { day: r.day, name: r.name, description: r.description, debet: r.debet, kredit: r.kredit, saldo };
     });
     res.json({ success: true, data: { ...companyInfo(), startDate: start, endDate: end, opening, closing: saldo, rows } });
   } catch (err) {
@@ -1829,6 +1880,329 @@ router.get('/api/reports/ppatk/excel', requireAuth, async (req, res) => {
       { header: `KURS ${word}`, key: 'rate', numFmt: '#,##0.00' }, { header: `TOTAL ${word}`, key: 'total', width: 18, numFmt: '#,##0.00' },
       { header: 'CATEGORY PEP', key: 'pep', width: 14 }
     ], rows);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ==================== SINTA PHASE 1 REPORTS: PAYMENT METHODS, TKT, TKM, SIPESAT ====================
+const PAYMENT_METHOD_LABELS = {
+  TUNAI: 'Tunai',
+  TRANSFER: 'Transfer Bank',
+  QRIS: 'QRIS',
+  DEBIT: 'Kartu Debit',
+  KREDIT: 'Kartu Kredit',
+  EWALLET: 'E-Wallet'
+};
+
+const TKM_INDICATOR_LABELS = {
+  MENOLAK_ID: 'Menolak Identifikasi',
+  DATA_PALSU: 'Memberikan Data Palsu',
+  GUGUP_MEMAKSA: 'Gugup atau Memaksa',
+  PIHAK_KETIGA: 'Didampingi Pihak Ketiga',
+  TIDAK_SESUAI_PROFIL: 'Ketidaksesuaian Profil',
+  REKENING_DORMANT: 'Aktivitas Rekening Dormant',
+  TANPA_TUJUAN_EKONOMI: 'Transaksi Tanpa Tujuan Ekonomi',
+  FREKUENSI_TINGGI: 'Frekuensi Tinggi Aliran Dana',
+  STRUCTURING: 'Pecahan Transaksi (Structuring/Smurfing)',
+  MATA_UANG_TIDAK_LAZIM: 'Mata Uang Tidak Lazim',
+  BANYAK_NAMA: 'Penggunaan Banyak Nama'
+};
+
+function decodeTkmIndicators(raw) {
+  let codes = [];
+  if (Array.isArray(raw)) codes = raw;
+  else if (typeof raw === 'string' && raw.trim()) {
+    try { const p = JSON.parse(raw); if (Array.isArray(p)) codes = p; }
+    catch { codes = raw.split(',').map(x => x.trim()).filter(Boolean); }
+  }
+  return codes.map(c => TKM_INDICATOR_LABELS[c] || c);
+}
+
+const isoToDmy = iso => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || '');
+};
+
+function txItemsMap(ids) {
+  if (!ids.length) return new Map();
+  const placeholders = ids.map(() => '?').join(',');
+  const items = db.prepare(`SELECT transaction_id, currency_code, amount FROM transaction_items WHERE transaction_id IN (${placeholders})`).all(...ids);
+  const map = new Map();
+  for (const it of items) {
+    if (!map.has(it.transaction_id)) map.set(it.transaction_id, []);
+    map.get(it.transaction_id).push(`${Number(it.amount).toLocaleString('id-ID')} ${it.currency_code}`);
+  }
+  return map;
+}
+
+function buildPaymentMethodsReport(query) {
+  const { start, end } = reportPeriod(query);
+  const type = String(query.type || '').toUpperCase();
+  const methodFilter = String(query.method || '').toUpperCase();
+  let where = '';
+  const params = [start, end];
+  if (type === 'BELI' || type === 'JUAL') { where += ' AND type = ?'; params.push(type); }
+  if (db.PAYMENT_METHODS.includes(methodFilter)) {
+    where += " AND COALESCE(NULLIF(TRIM(UPPER(payment_method)), ''), 'TUNAI') = ?";
+    params.push(methodFilter);
+  }
+  const txs = db.prepare(`
+    SELECT id, ${STORE_DAY_SQL} AS day, created_at, receipt_no, type, customer_name, customer_id_no,
+      COALESCE(NULLIF(TRIM(UPPER(payment_method)), ''), 'TUNAI') AS payment_method,
+      payment_ref, total_idr, teller_name
+    FROM transactions
+    WHERE ${STORE_DAY_SQL} BETWEEN ? AND ? ${where}
+    ORDER BY created_at DESC, id DESC
+  `).all(...params);
+  const byMethod = {};
+  for (const m of db.PAYMENT_METHODS) byMethod[m] = { method: m, label: PAYMENT_METHOD_LABELS[m], count: 0, total_idr: 0 };
+  let totalIdr = 0;
+  for (const t of txs) {
+    const m = db.PAYMENT_METHODS.includes(t.payment_method) ? t.payment_method : 'TUNAI';
+    byMethod[m].count += 1;
+    byMethod[m].total_idr += Number(t.total_idr) || 0;
+    totalIdr += Number(t.total_idr) || 0;
+  }
+  const summary = Object.values(byMethod).filter(x => x.count > 0 || x.method === 'TUNAI');
+  const cashTotal = byMethod.TUNAI.total_idr;
+  const nonCashTotal = Math.max(0, totalIdr - cashTotal);
+  return {
+    startDate: start, endDate: end, total_count: txs.length, total_idr: totalIdr,
+    cash_total_idr: cashTotal, non_cash_total_idr: nonCashTotal,
+    cash_pct: totalIdr > 0 ? Math.round((cashTotal / totalIdr) * 1000) / 10 : 0,
+    non_cash_pct: totalIdr > 0 ? Math.round((nonCashTotal / totalIdr) * 1000) / 10 : 0,
+    summary, rows: txs
+  };
+}
+
+router.get('/api/reports/payment-methods', requireAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: buildPaymentMethodsReport(req.query) });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/api/reports/payment-methods/excel', requireAuth, async (req, res) => {
+  try {
+    const r = buildPaymentMethodsReport(req.query);
+    const rows = r.rows.map(x => ({
+      day: ddMmmYy(x.day), receipt: x.receipt_no, type: x.type,
+      name: (x.customer_name || '').toUpperCase(), id_no: x.customer_id_no || '',
+      method: PAYMENT_METHOD_LABELS[x.payment_method] || x.payment_method,
+      ref: x.payment_ref || '', total: Number(x.total_idr) || 0, teller: x.teller_name || ''
+    }));
+    await sendSimpleXlsx(res, `Metode_Pembayaran_${r.startDate}_${r.endDate}.xlsx`, 'METODE PEMBAYARAN', [
+      { header: 'TANGGAL', key: 'day', width: 12 }, { header: 'NO RESI', key: 'receipt', width: 20 },
+      { header: 'JENIS', key: 'type', width: 10 }, { header: 'NASABAH', key: 'name', width: 28 },
+      { header: 'NO IDENTITAS', key: 'id_no', width: 18 }, { header: 'METODE BAYAR', key: 'method', width: 16 },
+      { header: 'BANK / REF', key: 'ref', width: 20 }, { header: 'TOTAL RUPIAH', key: 'total', width: 18, numFmt: '#,##0.00' },
+      { header: 'TELLER', key: 'teller', width: 16 }
+    ], rows);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+function buildTktReport(query) {
+  const { start, end } = reportPeriod(query);
+  const typeFilter = String(query.type || '').toUpperCase();
+  const tktLimit = Number(getSetting('tkt_threshold_idr')) || 500000000;
+  const cashTxs = db.prepare(`
+    SELECT id, ${STORE_DAY_SQL} AS day, created_at, receipt_no, type,
+      customer_name, customer_id_no, customer_nationality, total_idr, teller_name,
+      COALESCE(NULLIF(TRIM(UPPER(payment_method)), ''), 'TUNAI') AS payment_method
+    FROM transactions
+    WHERE ${STORE_DAY_SQL} BETWEEN ? AND ? AND ${IS_CASH_METHOD_SQL.replace(/\bt\./g, '')}
+    ORDER BY created_at ASC, id ASC
+  `).all(start, end);
+
+  const dailyTotals = new Map();
+  for (const t of cashTxs) {
+    const custKey = `${(t.customer_id_no || t.customer_name || 'UMUM').trim().toUpperCase()}|${t.day}`;
+    dailyTotals.set(custKey, (dailyTotals.get(custKey) || 0) + (Number(t.total_idr) || 0));
+  }
+
+  let rows = cashTxs.filter(t => {
+    const custKey = `${(t.customer_id_no || t.customer_name || 'UMUM').trim().toUpperCase()}|${t.day}`;
+    return (Number(t.total_idr) || 0) >= tktLimit || (dailyTotals.get(custKey) || 0) >= tktLimit;
+  }).map(t => {
+    const custKey = `${(t.customer_id_no || t.customer_name || 'UMUM').trim().toUpperCase()}|${t.day}`;
+    const dayCash = dailyTotals.get(custKey) || Number(t.total_idr) || 0;
+    const flag = (Number(t.total_idr) || 0) >= tktLimit ? 'TKT TUNGGAL' : 'TKT AKUMULASI HARIAN';
+    return { ...t, day_cash_total: dayCash, flag };
+  });
+  if (typeFilter === 'BELI' || typeFilter === 'JUAL') rows = rows.filter(r => r.type === typeFilter);
+  const imap = txItemsMap(rows.map(r => r.id));
+  rows = rows.map(r => ({ ...r, items_summary: (imap.get(r.id) || []).join(', ') }));
+  const uniqueCustomers = new Set(rows.map(r => (r.customer_id_no || r.customer_name || '').trim().toUpperCase())).size;
+  return {
+    startDate: start, endDate: end, tkt_threshold: tktLimit, rows,
+    totals: { count: rows.length, unique_customers: uniqueCustomers, total_idr: rows.reduce((s, r) => s + (Number(r.total_idr) || 0), 0) }
+  };
+}
+
+router.get('/api/reports/tkt', requireAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: buildTktReport(req.query) });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/api/reports/tkt/excel', requireAuth, async (req, res) => {
+  try {
+    const r = buildTktReport(req.query);
+    const rows = r.rows.map(x => ({
+      day: ddMmmYy(x.day), receipt: x.receipt_no, type: x.type,
+      name: (x.customer_name || '').toUpperCase(), id_no: x.customer_id_no || '',
+      items: x.items_summary, total: Number(x.total_idr) || 0, day_total: Number(x.day_cash_total) || 0,
+      flag: x.flag, teller: x.teller_name || ''
+    }));
+    await sendSimpleXlsx(res, `Laporan_LTKT_${r.startDate}_${r.endDate}.xlsx`, 'LAPORAN LTKT', [
+      { header: 'TANGGAL', key: 'day', width: 12 }, { header: 'NO RESI', key: 'receipt', width: 20 },
+      { header: 'JENIS', key: 'type', width: 10 }, { header: 'NASABAH', key: 'name', width: 28 },
+      { header: 'NO IDENTITAS', key: 'id_no', width: 18 }, { header: 'RINCIAN VALAS', key: 'items', width: 24 },
+      { header: 'TOTAL TUNAI', key: 'total', width: 18, numFmt: '#,##0.00' },
+      { header: 'AKUMULASI HARI', key: 'day_total', width: 18, numFmt: '#,##0.00' },
+      { header: 'FLAG LTKT', key: 'flag', width: 22 }, { header: 'TELLER', key: 'teller', width: 16 }
+    ], rows);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+function buildTkmReport(query) {
+  const { start, end } = reportPeriod(query);
+  const typeFilter = String(query.type || '').toUpperCase();
+  let where = 'AND is_tkm = 1';
+  const params = [start, end];
+  if (typeFilter === 'BELI' || typeFilter === 'JUAL') { where += ' AND type = ?'; params.push(typeFilter); }
+  const txs = db.prepare(`
+    SELECT id, ${STORE_DAY_SQL} AS day, created_at, receipt_no, type,
+      customer_name, customer_id_no, customer_nationality, total_idr,
+      COALESCE(NULLIF(TRIM(UPPER(payment_method)), ''), 'TUNAI') AS payment_method,
+      source_of_funds, transaction_purpose, tkm_indicators, tkm_notes, teller_name
+    FROM transactions
+    WHERE ${STORE_DAY_SQL} BETWEEN ? AND ? ${where}
+    ORDER BY created_at DESC, id DESC
+  `).all(...params);
+  const imap = txItemsMap(txs.map(r => r.id));
+  const rows = txs.map(t => ({
+    ...t,
+    indicator_labels: decodeTkmIndicators(t.tkm_indicators),
+    items_summary: (imap.get(t.id) || []).join(', ')
+  }));
+  return {
+    startDate: start, endDate: end, rows,
+    totals: { count: rows.length, total_idr: rows.reduce((s, r) => s + (Number(r.total_idr) || 0), 0) }
+  };
+}
+
+router.get('/api/reports/tkm', requireAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: buildTkmReport(req.query) });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/api/reports/tkm/excel', requireAuth, async (req, res) => {
+  try {
+    const r = buildTkmReport(req.query);
+    const rows = r.rows.map(x => ({
+      day: ddMmmYy(x.day), receipt: x.receipt_no, type: x.type,
+      name: (x.customer_name || '').toUpperCase(), id_no: x.customer_id_no || '',
+      items: x.items_summary, total: Number(x.total_idr) || 0,
+      indicators: (x.indicator_labels || []).join('; '),
+      notes: x.tkm_notes || '', source: x.source_of_funds || '', purpose: x.transaction_purpose || '',
+      teller: x.teller_name || ''
+    }));
+    await sendSimpleXlsx(res, `Laporan_LTKM_${r.startDate}_${r.endDate}.xlsx`, 'LAPORAN LTKM', [
+      { header: 'TANGGAL', key: 'day', width: 12 }, { header: 'NO RESI', key: 'receipt', width: 20 },
+      { header: 'JENIS', key: 'type', width: 10 }, { header: 'NASABAH', key: 'name', width: 28 },
+      { header: 'NO IDENTITAS', key: 'id_no', width: 18 }, { header: 'RINCIAN VALAS', key: 'items', width: 24 },
+      { header: 'TOTAL RUPIAH', key: 'total', width: 18, numFmt: '#,##0.00' },
+      { header: 'INDIKATOR TKM', key: 'indicators', width: 38 }, { header: 'KETERANGAN LTKM', key: 'notes', width: 30 },
+      { header: 'SUMBER DANA', key: 'source', width: 16 }, { header: 'TUJUAN', key: 'purpose', width: 16 },
+      { header: 'TELLER', key: 'teller', width: 16 }
+    ], rows);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+function buildSipesatReport(query) {
+  const { start, end } = reportPeriod(query);
+  const idPjk = getSetting('sipesat_id_pjk') || '';
+  const groups = db.prepare(`
+    SELECT
+      CASE WHEN TRIM(customer_id_no) <> '' THEN 'ID:' || UPPER(TRIM(customer_id_no)) ELSE 'NM:' || UPPER(TRIM(customer_name)) END AS cust_key,
+      MIN(${STORE_DAY_SQL}) AS first_day,
+      MAX(id) AS latest_id
+    FROM transactions
+    GROUP BY cust_key
+    HAVING first_day BETWEEN ? AND ?
+    ORDER BY first_day ASC, latest_id ASC
+  `).all(start, end);
+
+  if (!groups.length) return { startDate: start, endDate: end, id_pjk: idPjk, rows: [] };
+  const ids = groups.map(g => g.latest_id);
+  const placeholders = ids.map(() => '?').join(',');
+  const profileMap = new Map(
+    db.prepare(`SELECT id, ${CUSTOMER_FIELDS} FROM transactions WHERE id IN (${placeholders})`).all(...ids).map(r => [r.id, r])
+  );
+  const rows = groups.map(g => {
+    const c = profileMap.get(g.latest_id) || {};
+    const rawId = String(c.customer_id_no || '').trim();
+    const digitsOnly = rawId.replace(/[\s.-]/g, '');
+    const isNik = /^\d{16}$/.test(digitsOnly);
+    const isCorp = String(c.customer_category || '').toUpperCase() === 'CORPORATE';
+    return {
+      id_pjk: idPjk,
+      kode_nasabah: isCorp ? '2' : '1',
+      kategori_label: isCorp ? 'Badan Usaha' : 'Perorangan',
+      nama_nasabah: String(c.customer_name || '').trim().toUpperCase(),
+      tempat_lahir: String(c.customer_birth_place || '').trim().toUpperCase(),
+      tanggal_lahir: isoToDmy(c.customer_birth_date),
+      alamat: String(c.customer_address || '').trim().toUpperCase(),
+      no_ktp: isNik ? digitsOnly : '',
+      no_identitas_lain: isNik ? '' : rawId,
+      npwp: String(c.customer_npwp || '').trim(),
+      kewarganegaraan: String(c.customer_nationality || '').trim().toUpperCase(),
+      pekerjaan: String(c.customer_job || '').trim().toUpperCase(),
+      tgl_daftar: isoToDmy(g.first_day)
+    };
+  });
+  return { startDate: start, endDate: end, id_pjk: idPjk, rows };
+}
+
+router.get('/api/reports/sipesat', requireAuth, (req, res) => {
+  try {
+    res.json({ success: true, data: buildSipesatReport(req.query) });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/api/reports/sipesat/excel', requireAuth, async (req, res) => {
+  try {
+    const r = buildSipesatReport(req.query);
+    await sendSimpleXlsx(res, `SIPESAT_Nasabah_${r.startDate}_${r.endDate}.xlsx`, 'DATA_SIPESAT', [
+      { header: 'idpjk', key: 'id_pjk', width: 14 },
+      { header: 'kode_nasabah', key: 'kode_nasabah', width: 14 },
+      { header: 'nama_nasabah', key: 'nama_nasabah', width: 30 },
+      { header: 'tempat_lahir', key: 'tempat_lahir', width: 18 },
+      { header: 'tanggal_lahir', key: 'tanggal_lahir', width: 14 },
+      { header: 'alamat', key: 'alamat', width: 38 },
+      { header: 'no_ktp', key: 'no_ktp', width: 20 },
+      { header: 'no_identitas_lain', key: 'no_identitas_lain', width: 20 },
+      { header: 'npwp', key: 'npwp', width: 20 },
+      { header: 'kewarganegaraan', key: 'kewarganegaraan', width: 18 },
+      { header: 'pekerjaan', key: 'pekerjaan', width: 18 },
+      { header: 'tgl_daftar', key: 'tgl_daftar', width: 14 }
+    ], r.rows);
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -2040,6 +2414,7 @@ function getTransactionsForExport({ date, startDate, endDate, isAll } = {}) {
       t.customer_address, t.is_pep, t.pep_institution, t.source_of_funds,
       t.transaction_purpose, t.is_underlying, t.underlying_type, t.underlying_doc_no,
       t.dttot_check_status, t.teller_name, t.total_idr, t.paid_amount, t.change_amount,
+      t.payment_method, t.payment_ref, t.is_tkm, t.tkm_indicators, t.tkm_notes,
       t.notes, t.created_at,
       ti.currency_code, ti.amount, ti.rate, ti.subtotal_idr
     FROM transactions t
@@ -2070,7 +2445,7 @@ function getTransactionsForExport({ date, startDate, endDate, isAll } = {}) {
 // Helper: Build CSV matching the 14 Google Sheets template columns + extended columns
 function buildTransactionsCsvString(rows) {
   // UTF-8 BOM so Excel & Google Sheets open cleanly with proper accents & delimiters
-  let csv = '\uFEFFDATE,CUSTOMER NAME,PHONE NUMBER,ID NUMBER,NPWP,COUNTRY,OCCUPATION,GENDER,ADDRESS,INVOICE NUMBER,CURRENCY,AMOUNT,BUY RATE,TOTAL IDR,TRANSACTION TYPE,TELLER,PEP,UNDERLYING,NOTES\r\n';
+  let csv = '\uFEFFDATE,CUSTOMER NAME,PHONE NUMBER,ID NUMBER,NPWP,COUNTRY,OCCUPATION,GENDER,ADDRESS,INVOICE NUMBER,CURRENCY,AMOUNT,BUY RATE,TOTAL IDR,TRANSACTION TYPE,TELLER,PEP,UNDERLYING,NOTES,PAYMENT METHOD,PAYMENT REF,SOURCE OF FUNDS,PURPOSE,TKM\r\n';
   
   function esc(val) {
     if (val === null || val === undefined) return '""';
@@ -2098,8 +2473,13 @@ function buildTransactionsCsvString(rows) {
     const pep = esc(r.is_pep ? 'YA' : 'TIDAK');
     const underlying = esc(r.is_underlying ? (r.underlying_type || 'YA') : 'TIDAK');
     const notes = esc(r.notes || '');
+    const payMethod = esc(PAYMENT_METHOD_LABELS[(r.payment_method || 'TUNAI').toUpperCase()] || r.payment_method || 'Tunai');
+    const payRef = esc(r.payment_ref || '');
+    const srcFunds = esc(r.source_of_funds || '');
+    const purpose = esc(r.transaction_purpose || '');
+    const tkm = esc(r.is_tkm ? `YA (${decodeTkmIndicators(r.tkm_indicators).join('; ')})` : 'TIDAK');
 
-    csv += `${dateStr},${name},${phone},${idNo},${npwp},${country},${job},${gender},${address},${invoiceNo},${currency},${amount},${rate},${totalIdr},${type},${teller},${pep},${underlying},${notes}\r\n`;
+    csv += `${dateStr},${name},${phone},${idNo},${npwp},${country},${job},${gender},${address},${invoiceNo},${currency},${amount},${rate},${totalIdr},${type},${teller},${pep},${underlying},${notes},${payMethod},${payRef},${srcFunds},${purpose},${tkm}\r\n`;
   }
   return csv;
 }
@@ -2115,7 +2495,7 @@ async function buildTransactionsExcelBuffer(rows, periodTitle) {
   });
 
   // Title Banner
-  worksheet.mergeCells('A1:S1');
+  worksheet.mergeCells('A1:X1');
   const titleCell = worksheet.getCell('A1');
   titleCell.value = 'PT SKYLINE VALAS MANDIRI - REKAP TRANSAKSI VALUTA ASING (KUPVA BB)';
   titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -2124,7 +2504,7 @@ async function buildTransactionsExcelBuffer(rows, periodTitle) {
   worksheet.getRow(1).height = 32;
 
   // Subtitle Banner
-  worksheet.mergeCells('A2:S2');
+  worksheet.mergeCells('A2:X2');
   const subCell = worksheet.getCell('A2');
   subCell.value = `Periode: ${periodTitle} | Format Database Transaksi Standar KUPVA BB Bank Indonesia`;
   subCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
@@ -2151,7 +2531,12 @@ async function buildTransactionsExcelBuffer(rows, periodTitle) {
     { header: 'TELLER', key: 'teller', width: 16 },
     { header: 'PEP', key: 'pep', width: 10 },
     { header: 'UNDERLYING', key: 'underlying', width: 16 },
-    { header: 'NOTES', key: 'notes', width: 24 }
+    { header: 'NOTES', key: 'notes', width: 24 },
+    { header: 'PAYMENT METHOD', key: 'payment_method', width: 16 },
+    { header: 'PAYMENT REF', key: 'payment_ref', width: 18 },
+    { header: 'SOURCE OF FUNDS', key: 'source_of_funds', width: 18 },
+    { header: 'PURPOSE', key: 'purpose', width: 18 },
+    { header: 'TKM', key: 'tkm', width: 26 }
   ];
 
   const headerRow = worksheet.getRow(4);
@@ -2197,7 +2582,12 @@ async function buildTransactionsExcelBuffer(rows, periodTitle) {
       r.teller_name || '',
       r.is_pep ? 'YA' : 'TIDAK',
       r.is_underlying ? (r.underlying_type || 'YA') : 'TIDAK',
-      r.notes || ''
+      r.notes || '',
+      PAYMENT_METHOD_LABELS[(r.payment_method || 'TUNAI').toUpperCase()] || r.payment_method || 'Tunai',
+      r.payment_ref || '',
+      r.source_of_funds || '',
+      r.transaction_purpose || '',
+      r.is_tkm ? `YA (${decodeTkmIndicators(r.tkm_indicators).join('; ')})` : 'TIDAK'
     ];
 
     for (let c = 1; c <= headers.length; c++) {

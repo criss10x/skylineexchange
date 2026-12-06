@@ -184,16 +184,56 @@ try { db.prepare("ALTER TABLE transactions ADD COLUMN dttot_check_status TEXT DE
 try { db.prepare("ALTER TABLE transactions ADD COLUMN customer_birth_date TEXT DEFAULT ''").run(); } catch (e) {}
 try { db.prepare("ALTER TABLE transactions ADD COLUMN customer_birth_place TEXT DEFAULT ''").run(); } catch (e) {}
 try { db.prepare("ALTER TABLE transactions ADD COLUMN customer_category TEXT DEFAULT 'PERSONAL'").run(); } catch (e) {}
+try { db.prepare("ALTER TABLE transactions ADD COLUMN payment_method TEXT DEFAULT 'TUNAI'").run(); } catch (e) {}
+try { db.prepare("ALTER TABLE transactions ADD COLUMN payment_ref TEXT DEFAULT ''").run(); } catch (e) {}
+try { db.prepare("ALTER TABLE transactions ADD COLUMN is_tkm INTEGER DEFAULT 0").run(); } catch (e) {}
+try { db.prepare("ALTER TABLE transactions ADD COLUMN tkm_indicators TEXT DEFAULT '[]'").run(); } catch (e) {}
+try { db.prepare("ALTER TABLE transactions ADD COLUMN tkm_notes TEXT DEFAULT ''").run(); } catch (e) {}
 try { db.prepare("CREATE INDEX IF NOT EXISTS idx_transactions_customer_id_no ON transactions(customer_id_no)").run(); } catch (e) {}
 
-// The INSERT statements list the original columns only; this fills the newer customer fields after them
-const setCustomerExtrasStmt = db.prepare('UPDATE transactions SET customer_birth_date = ?, customer_birth_place = ?, customer_category = ? WHERE id = ?');
+const PAYMENT_METHODS = ['TUNAI', 'TRANSFER', 'QRIS', 'DEBIT', 'KREDIT', 'EWALLET'];
+function normalizePaymentMethod(v) {
+  const m = String(v || 'TUNAI').trim().toUpperCase();
+  return PAYMENT_METHODS.includes(m) ? m : 'TUNAI';
+}
+function normalizeTkmIndicators(v) {
+  if (Array.isArray(v)) return JSON.stringify(v.map(x => String(x || '').trim()).filter(Boolean));
+  if (typeof v === 'string' && v.trim()) {
+    try {
+      const parsed = JSON.parse(v);
+      if (Array.isArray(parsed)) return JSON.stringify(parsed.map(x => String(x || '').trim()).filter(Boolean));
+    } catch {}
+    return JSON.stringify(v.split(',').map(x => x.trim()).filter(Boolean));
+  }
+  return '[]';
+}
+
+// Legacy INSERT statements keep the original column list; update extended KYC, payment, and TKM fields afterwards.
+const setCustomerExtrasStmt = db.prepare(
+  'UPDATE transactions SET customer_birth_date = ?, customer_birth_place = ?, customer_category = ?, payment_method = ?, payment_ref = ?, is_tkm = ?, tkm_indicators = ?, tkm_notes = ? WHERE id = ?'
+);
 function setCustomerExtras(id, src = {}) {
   if (!id) return;
   const category = String(src.customer_category || '').toUpperCase() === 'CORPORATE' ? 'CORPORATE' : 'PERSONAL';
-  setCustomerExtrasStmt.run(String(src.customer_birth_date || '').trim(), String(src.customer_birth_place || '').trim().toUpperCase(), category, id);
+  const method = normalizePaymentMethod(src.payment_method);
+  const payRef = String(src.payment_ref || '').trim().slice(0, 120);
+  const isTkm = src.is_tkm ? 1 : 0;
+  const tkmIndicators = isTkm ? normalizeTkmIndicators(src.tkm_indicators) : '[]';
+  const tkmNotes = isTkm ? String(src.tkm_notes || '').trim().slice(0, 500) : '';
+  setCustomerExtrasStmt.run(
+    String(src.customer_birth_date || '').trim(),
+    String(src.customer_birth_place || '').trim().toUpperCase(),
+    category,
+    method,
+    payRef,
+    isTkm,
+    tkmIndicators,
+    tkmNotes,
+    id
+  );
 }
 db.setCustomerExtras = setCustomerExtras;
+db.PAYMENT_METHODS = PAYMENT_METHODS;
 
 // Opening foreign-currency stock (BI "Saldo Awal Valas"), entered once; valid from setting opening_stock_date
 // Closing middle rates (BI "Kurs Tengah BN") per day, used to value stock in the BI summary
@@ -344,6 +384,9 @@ const defaultSettings = [
   { key: 'store_npwp', value: '' },
   // BI threshold per transaction in Rupiah (set to roughly USD 10.000)
   { key: 'threshold_idr', value: '180000000' },
+  { key: 'tkt_threshold_idr', value: '500000000' },
+  { key: 'sipesat_id_pjk', value: '' },
+  { key: 'lku_reporter_code', value: '' },
   { key: 'default_teller', value: 'TELLER 01' },
   { key: 'brand_color', value: '#00E2DE' },
   { key: 'paper_size', value: '76' },

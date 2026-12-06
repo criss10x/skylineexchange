@@ -35,6 +35,20 @@ const i18n = {
     lblPepSource: 'Sumber Dana (Source of Funds)',
     lblPepPurpose: 'Tujuan Transaksi (Purpose)',
     lblPepApproval: 'Saya mengonfirmasi bahwa transaksi nasabah PEP ini telah mendapatkan Persetujuan Direksi / Senior Management sesuai standar kepatuhan Bank Indonesia.',
+    lblCustComplianceExtra: 'Sumber Dana, Tujuan & TKM (KUPVA BB)',
+    txtComplianceExtraHint: 'Sumber dana dan tujuan transaksi wajib diisi untuk nasabah PEP, transaksi melewati Threshold (>= USD 10.000), atau transaksi mencurigakan (TKM).',
+    lblTxTkm: 'Tandai Transaksi Mencurigakan (TKM / LTKM)',
+    lblTkmInternalHint: 'Internal APU-PPT (tidak dicetak ke struk)',
+    lblTkmReqHint: 'Minimal satu indikator TKM wajib dipilih jika transaksi ditandai mencurigakan.',
+    lblTkmNotes: 'Keterangan tambahan TKM (opsional)',
+    placeholderTkmNotes: 'Jelaskan kronologi atau alasan kecurigaan...',
+    lblTkmGrpBehavior: 'Perilaku Nasabah',
+    lblTkmGrpProfile: 'Profil & Transaksi',
+    lblTkmGrpKupva: 'Khusus KUPVA BB',
+    lblTxPaymentMethod: 'Metode pembayaran',
+    lblTxPaymentRef: 'Bank / no. referensi',
+    placeholderPaymentRef: 'BCA, Mandiri, atau ref',
+    rcptMethodLabel: 'METODE',
     lblUnderlyingTitle: 'Wajib dokumen underlying',
     txtUnderlyingDesc: 'Total transaksi melewati batas threshold (setara USD 10.000, PBI Transaksi Valas). Isi dokumen underlying sebelum menyimpan transaksi.',
     lblUnderlyingType: 'Jenis Dokumen Underlying',
@@ -291,6 +305,20 @@ const i18n = {
     lblPepSource: 'Source of Funds',
     lblPepPurpose: 'Purpose of Transaction',
     lblPepApproval: 'I confirm that this PEP transaction has been formally approved by Senior Management / Board of Directors in compliance with Bank Indonesia regulations.',
+    lblCustComplianceExtra: 'Source of Funds, Purpose & STR (KUPVA BB)',
+    txtComplianceExtraHint: 'Source of funds and purpose are required for PEP customers, threshold transactions (>= USD 10,000), or suspicious transactions (STR/TKM).',
+    lblTxTkm: 'Flag Suspicious Transaction (STR / TKM)',
+    lblTkmInternalHint: 'Internal AML only (never printed on receipt)',
+    lblTkmReqHint: 'Select at least one suspicious indicator when flagging this transaction.',
+    lblTkmNotes: 'Additional STR notes (optional)',
+    placeholderTkmNotes: 'Describe reason or suspicious behavior...',
+    lblTkmGrpBehavior: 'Customer Behavior',
+    lblTkmGrpProfile: 'Profile & Transaction',
+    lblTkmGrpKupva: 'FX Changer Specific',
+    lblTxPaymentMethod: 'Payment method',
+    lblTxPaymentRef: 'Bank / reference no.',
+    placeholderPaymentRef: 'Bank name or reference no.',
+    rcptMethodLabel: 'METHOD',
     lblUnderlyingTitle: 'Underlying document required',
     txtUnderlyingDesc: 'The total is over the threshold (about USD 10,000, PBI Transaksi Valas). Fill in the underlying document before saving.',
     lblUnderlyingType: 'Underlying Document Type',
@@ -981,6 +1009,115 @@ function updateThemeToggleUI() {
   if (text) text.textContent = isLight ? (t.themeLight || 'Terang') : (t.themeDark || 'Gelap');
 }
 
+// ==================== SINTA COMPLIANCE HELPERS (PAYMENT, TKT, TKM) ====================
+const PAYMENT_METHODS = {
+  TUNAI: { id: 'Tunai', en: 'Cash' },
+  TRANSFER: { id: 'Transfer Bank', en: 'Bank Transfer' },
+  QRIS: { id: 'QRIS', en: 'QRIS' },
+  DEBIT: { id: 'Kartu Debit', en: 'Debit Card' },
+  KREDIT: { id: 'Kartu Kredit', en: 'Credit Card' },
+  EWALLET: { id: 'E-Wallet', en: 'E-Wallet' }
+};
+
+function formatPaymentMethod(method, lang, ref) {
+  const key = String(method || 'TUNAI').trim().toUpperCase();
+  const entry = PAYMENT_METHODS[key] || PAYMENT_METHODS.TUNAI;
+  const label = lang === 'en' ? entry.en : entry.id;
+  const cleanRef = String(ref || '').trim();
+  return (key !== 'TUNAI' && cleanRef) ? `${label} (${cleanRef})` : label;
+}
+
+function getSelectedPaymentMethod() {
+  const method = String(document.getElementById('tx-payment-method')?.value || 'TUNAI').toUpperCase();
+  const paymentRef = method === 'TUNAI' ? '' : (document.getElementById('tx-payment-ref')?.value.trim() || '');
+  return { method, paymentRef };
+}
+
+function getSelectedTkmIndicators() {
+  return [...document.querySelectorAll('input[name="tkm-indicator"]:checked')].map(el => el.value);
+}
+
+function syncComplianceExtraVisibility() {
+  const isPep = document.getElementById('cust-pep-toggle')?.checked || false;
+  const isManual = document.getElementById('cust-compliance-toggle')?.checked || false;
+  const isThreshold = !!state.isUnderlyingRequired;
+  const isTkm = document.getElementById('tx-tkm-toggle')?.checked || false;
+
+  document.getElementById('pep-edd-fields')?.classList.toggle('hidden', !isPep);
+  document.getElementById('tx-compliance-extra')?.classList.toggle('hidden', !(isPep || isManual || isThreshold || isTkm));
+  document.getElementById('tkm-indicators-box')?.classList.toggle('hidden', !isTkm);
+}
+
+function tktThresholdIdr() {
+  const v = Number(state.settings?.tkt_threshold_idr);
+  return v > 0 ? v : 500000000;
+}
+
+function getTodayCashForCurrentCustomer() {
+  const map = state.todayCashByCustKey;
+  if (!map || !map.size) return 0;
+  const idNo = (document.getElementById('cust-id')?.value || '').trim().toUpperCase();
+  const name = (document.getElementById('cust-name')?.value || '').trim().toUpperCase();
+  const key = idNo || name;
+  return key ? (map.get(key) || 0) : 0;
+}
+
+function updateTktAlertBanner(currentTotal = null) {
+  const box = document.getElementById('tkt-cash-alert');
+  if (!box) return;
+  const { method } = getSelectedPaymentMethod();
+  const total = currentTotal !== null
+    ? currentTotal
+    : (state.cart || []).reduce((sum, item) => sum + (Number(item.subtotal_idr) || 0), 0);
+  if (method !== 'TUNAI' || total <= 0) {
+    box.classList.add('hidden');
+    return;
+  }
+  const limit = tktThresholdIdr();
+  const prevCash = getTodayCashForCurrentCustomer();
+  const cumulative = prevCash + total;
+  const isEn = state.appLang === 'en';
+  if (total >= limit) {
+    box.textContent = isEn
+      ? `CTR (LTKT PPATK): Cash transaction reaches Rp ${limit.toLocaleString('id-ID')} threshold and will be flagged for LTKT reporting.`
+      : `TKT (LTKT PPATK): Transaksi tunai mencapai batas Rp ${limit.toLocaleString('id-ID')} dan otomatis masuk laporan LTKT.`;
+    box.classList.remove('hidden');
+  } else if (prevCash > 0 && cumulative >= limit) {
+    box.textContent = isEn
+      ? `Daily Cumulative CTR (LTKT PPATK): Today's cash Rp ${prevCash.toLocaleString('id-ID')} + Rp ${total.toLocaleString('id-ID')} = Rp ${cumulative.toLocaleString('id-ID')} (reaches LTKT limit).`
+      : `TKT Akumulasi Harian (LTKT PPATK): Tunai hari ini Rp ${prevCash.toLocaleString('id-ID')} + Rp ${total.toLocaleString('id-ID')} = Rp ${cumulative.toLocaleString('id-ID')} (mencapai batas TKT).`;
+    box.classList.remove('hidden');
+  } else {
+    box.classList.add('hidden');
+  }
+}
+
+async function refreshTodayCashCache() {
+  if (!state.token || !state.isOnline) return;
+  try {
+    const today = typeof storeToday === 'function' ? storeToday() : new Date().toISOString().slice(0, 10);
+    const res = await authFetch(`/api/transactions?date=${encodeURIComponent(today)}&limit=1000`);
+    const data = await res.json();
+    if (!data.success || !Array.isArray(data.data)) return;
+    const byCust = new Map();
+    for (const tx of data.data) {
+      const m = String(tx.payment_method || 'TUNAI').trim().toUpperCase();
+      if (m && m !== 'TUNAI') continue;
+      // Match the backend buildTktReport grouping key
+      const custKey = (tx.customer_id_no || tx.customer_name || 'UMUM').trim().toUpperCase();
+      byCust.set(custKey, (byCust.get(custKey) || 0) + (Number(tx.total_idr) || 0));
+    }
+    state.todayCashByCustKey = byCust;
+    updateTktAlertBanner();
+  } catch { /* ignore while offline */ }
+}
+
+function syncPaymentMethodUI() {
+  const { method } = getSelectedPaymentMethod();
+  document.getElementById('payment-ref-wrap')?.classList.toggle('hidden', method === 'TUNAI');
+  renderCart();
+}
+
 // ==================== DUAL LANGUAGE ENGINE ====================
 function setAppLanguage(lang) {
   state.appLang = lang;
@@ -1022,6 +1159,29 @@ function setAppLanguage(lang) {
   safeSet('lbl-pep-source', t.lblPepSource);
   safeSet('lbl-pep-purpose', t.lblPepPurpose);
   safeSet('lbl-pep-approval', t.lblPepApproval);
+  safeSet('lbl-cust-compliance-extra', t.lblCustComplianceExtra);
+  safeSet('txt-compliance-extra-hint', t.txtComplianceExtraHint);
+  safeSet('lbl-tx-tkm', t.lblTxTkm);
+  safeSet('lbl-tkm-internal-hint', t.lblTkmInternalHint);
+  safeSet('lbl-tkm-req-hint', t.lblTkmReqHint);
+  safeSet('lbl-tkm-notes', t.lblTkmNotes);
+  safePlaceholder('tx-tkm-notes', t.placeholderTkmNotes);
+  safeSet('lbl-tkm-grp-behavior', t.lblTkmGrpBehavior);
+  safeSet('lbl-tkm-grp-profile', t.lblTkmGrpProfile);
+  safeSet('lbl-tkm-grp-kupva', t.lblTkmGrpKupva);
+  safeSet('lbl-tx-payment-method', t.lblTxPaymentMethod);
+  safeSet('lbl-tx-payment-ref', t.lblTxPaymentRef);
+  safePlaceholder('tx-payment-ref', t.placeholderPaymentRef);
+  const pmSel = document.getElementById('tx-payment-method');
+  if (pmSel) {
+    [...pmSel.options].forEach(opt => {
+      const entry = PAYMENT_METHODS[opt.value];
+      if (entry) opt.textContent = lang === 'en' ? entry.en : (opt.value === 'TUNAI' ? 'Tunai (Kasir)' : entry.id);
+    });
+  }
+  updateTktAlertBanner();
+  if (typeof renderTktThresholdSetting === 'function') renderTktThresholdSetting();
+  if (typeof renderReportingIdsSetting === 'function') renderReportingIdsSetting();
   safeSet('lbl-underlying-title', t.lblUnderlyingTitle);
   safeSet('txt-underlying-desc', t.txtUnderlyingDesc);
   updateUnderlyingStatus();
@@ -1309,6 +1469,7 @@ function setReceiptLanguage(lang, showToastNotification = true) {
 
   // Financial Summary
   safeSet('lbl-rcpt-total', t.rcptTotal);
+  safeSet('lbl-rcpt-method', t.rcptMethodLabel);
   safeSet('lbl-rcpt-payment', t.rcptPayment);
   safeSet('lbl-rcpt-change', t.rcptChange);
   safeSet('lbl-payout-idr', t.payoutLabel);
@@ -1479,6 +1640,9 @@ function applySettingsToUI() {
     npwpEl.classList.toggle('hidden', !s.store_npwp);
   }
   renderThresholdSetting();
+  renderTktThresholdSetting();
+  renderReportingIdsSetting();
+  updateTktAlertBanner();
   const sTeller = document.getElementById('setting-default-teller');
   if (sTeller) sTeller.value = activeTeller;
   const sDisc1 = document.getElementById('setting-disclaimer-1');
@@ -2336,8 +2500,9 @@ function calculateTotals() {
   if (isNaN(payment)) {
     payment = 0;
   }
-  // BELI: the cashier pays the customer exactly the total; there is no change
-  if (state.txType === 'BELI') {
+  const { method } = getSelectedPaymentMethod();
+  // BELI or non-cash JUAL settles at the exact total with no cash change
+  if (state.txType === 'BELI' || method !== 'TUNAI') {
     return { total, payment: total, change: 0 };
   }
 
@@ -2427,6 +2592,7 @@ function renderCart() {
     state.isUnderlyingRequired = false;
     if (underCard) underCard.classList.add('hidden');
   }
+  syncComplianceExtraVisibility();
 
   // Update Calculations
   document.getElementById('calc-total-idr').textContent = 'Rp ' + total.toLocaleString('id-ID');
@@ -2434,17 +2600,20 @@ function renderCart() {
   document.getElementById('calc-change-idr').textContent = 'Rp ' + change.toLocaleString('id-ID');
 
   const isBeli = state.txType === 'BELI';
-  document.getElementById('payment-cash-grid').classList.toggle('hidden', isBeli);
+  const { method } = getSelectedPaymentMethod();
+  const isCashJual = !isBeli && method === 'TUNAI';
+  document.getElementById('payment-cash-grid').classList.toggle('hidden', !isCashJual);
   document.getElementById('box-payout-display').classList.toggle('hidden', !isBeli);
   document.getElementById('calc-payout-idr').textContent = 'Rp ' + total.toLocaleString('id-ID');
   document.getElementById('rcpt-payment-row').classList.toggle('hidden', isBeli);
-  document.getElementById('rcpt-change-row').classList.toggle('hidden', isBeli);
+  document.getElementById('rcpt-change-row').classList.toggle('hidden', !isCashJual);
 
   const effectivePayment = payment > 0 ? payment : total;
   document.getElementById('rcpt-total').textContent = 'Rp ' + total.toLocaleString('id-ID');
   document.getElementById('rcpt-payment').textContent = 'Rp ' + effectivePayment.toLocaleString('id-ID');
   document.getElementById('rcpt-change').textContent = 'Rp ' + change.toLocaleString('id-ID');
 
+  updateTktAlertBanner(total);
   updateLiveReceiptMetadata();
 }
 
@@ -2579,13 +2748,17 @@ function updateLiveReceiptMetadata() {
   const dateFormatted = now.toLocaleDateString(locale) + ' ' + now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   document.getElementById('rcpt-datetime').textContent = dateFormatted;
 
-  // Transaction type on receipt
+  // Transaction type and payment method on receipt
   const rcptType = document.getElementById('rcpt-type');
   if (state.txType === 'BELI') {
     rcptType.textContent = isRcptEn ? 'BUY CURRENCY (BUY)' : 'BELI VALAS (BUY)';
   } else {
     rcptType.textContent = isRcptEn ? 'SELL CURRENCY (SELL)' : 'JUAL VALAS (SELL)';
   }
+  const { method, paymentRef } = getSelectedPaymentMethod();
+  const rcptMethod = document.getElementById('rcpt-method');
+  if (rcptMethod) rcptMethod.textContent = formatPaymentMethod(method, state.receiptLang, paymentRef);
+  updateTktAlertBanner();
 }
 
 
@@ -2757,21 +2930,14 @@ async function processTransactionInner() {
   const sourceOfFunds = document.getElementById('pep-source-funds')?.value || '';
   const transactionPurpose = document.getElementById('pep-purpose')?.value || '';
   const isPepApproved = document.getElementById('check-pep-approval')?.checked || false;
+  const isTkm = document.getElementById('tx-tkm-toggle')?.checked || false;
+  const tkmIndicators = getSelectedTkmIndicators();
+  const tkmNotes = document.getElementById('tx-tkm-notes')?.value.trim() || '';
 
   if (isPep) {
     if (!pepInstitution) {
       showToast(isEn ? 'PEP Institution / Position is required for PEP customer' : 'Institusi / Jabatan PEP wajib diisi untuk nasabah PEP', 'error');
       document.getElementById('pep-institution')?.focus();
-      return;
-    }
-    if (!sourceOfFunds) {
-      showToast(isEn ? 'Source of funds is required for PEP customer (EDD)' : 'Sumber dana wajib dipilih untuk nasabah PEP (EDD)', 'error');
-      document.getElementById('pep-source-funds')?.focus();
-      return;
-    }
-    if (!transactionPurpose) {
-      showToast(isEn ? 'Transaction purpose is required for PEP customer (EDD)' : 'Tujuan transaksi wajib dipilih untuk nasabah PEP (EDD)', 'error');
-      document.getElementById('pep-purpose')?.focus();
       return;
     }
     if (!isPepApproved) {
@@ -2781,9 +2947,32 @@ async function processTransactionInner() {
     }
   }
 
+  // Source of funds and purpose apply whenever PEP, USD 10K threshold, or TKM is active
+  if (isPep || isUnderlying || isTkm) {
+    syncComplianceExtraVisibility();
+    if (!sourceOfFunds) {
+      showToast(isEn ? 'Source of funds is required for PEP, threshold, or STR transactions' : 'Sumber dana wajib dipilih untuk transaksi PEP, threshold, atau TKM', 'error');
+      document.getElementById('pep-source-funds')?.focus();
+      return;
+    }
+    if (!transactionPurpose) {
+      showToast(isEn ? 'Transaction purpose is required for PEP, threshold, or STR transactions' : 'Tujuan transaksi wajib dipilih untuk transaksi PEP, threshold, atau TKM', 'error');
+      document.getElementById('pep-purpose')?.focus();
+      return;
+    }
+  }
+
+  if (isTkm && tkmIndicators.length === 0) {
+    syncComplianceExtraVisibility();
+    showToast(isEn ? 'Select at least one suspicious indicator for STR (TKM)' : 'Pilih minimal satu indikator TKM untuk transaksi mencurigakan', 'error');
+    document.querySelector('input[name="tkm-indicator"]')?.focus();
+    return;
+  }
+
+  const { method: paymentMethod, paymentRef } = getSelectedPaymentMethod();
   const { total, payment, change } = calculateTotals();
 
-  if (state.txType === 'JUAL' && payment < total && payment > 0) {
+  if (state.txType === 'JUAL' && paymentMethod === 'TUNAI' && payment < total && payment > 0) {
     showToast(isEn ? 'Payment amount is less than total due' : 'Jumlah pembayaran kurang dari total tagihan', 'error');
     document.getElementById('input-payment').focus();
     return;
@@ -2817,6 +3006,11 @@ async function processTransactionInner() {
     is_underlying: isUnderlying ? 1 : 0,
     underlying_type: underlyingType,
     underlying_doc_no: underlyingDocNo,
+    is_tkm: isTkm ? 1 : 0,
+    tkm_indicators: isTkm ? tkmIndicators : [],
+    tkm_notes: isTkm ? tkmNotes : '',
+    payment_method: paymentMethod,
+    payment_ref: paymentRef,
     dttot_check_status: dttotStatus,
     customer_signature_name: signatureName.toUpperCase() || custName.toUpperCase(),
     teller_name: getActiveTellerName(),
@@ -2844,6 +3038,11 @@ async function processTransactionInner() {
       if (res.status === 403) {
         const errData = await res.json();
         showToast(errData.error || (isEn ? 'Transaction frozen by DTTOT watchlist' : 'Transaksi dibekukan oleh sistem kepatuhan DTTOT'), 'error');
+        return;
+      }
+      if (res.status === 400) {
+        const errData = await res.json();
+        showToast(errData.message || (isEn ? 'Invalid transaction payload' : 'Data transaksi tidak valid'), 'error');
         return;
       }
       const data = await res.json();
@@ -2877,6 +3076,7 @@ async function processTransactionInner() {
 
   loadHistory();
   loadReportsSummary();
+  refreshTodayCashCache();
 }
 
 // Underlying notice: amber until both fields are filled, then green
@@ -2938,6 +3138,79 @@ async function saveThresholdSetting() {
     renderThresholdSetting();
     renderCart();
     showToast(isEn ? 'Threshold saved' : 'Batas threshold disimpan', 'success');
+  } catch (err) {
+    showToast(`${isEn ? 'Failed to save' : 'Gagal menyimpan'}: ${err.message}`, 'error');
+  }
+}
+
+function renderTktThresholdSetting() {
+  const input = document.getElementById('setting-tkt-threshold-idr');
+  const status = document.getElementById('tkt-threshold-status');
+  const badge = document.getElementById('comp-tkt-limit-badge');
+  const isAdmin = state.user && state.user.role === 'ADMIN';
+  const valText = 'Rp ' + tktThresholdIdr().toLocaleString('id-ID');
+  if (input && document.activeElement !== input) input.value = tktThresholdIdr().toLocaleString('id-ID');
+  if (input) input.disabled = !isAdmin;
+  const btn = document.getElementById('btn-save-tkt-threshold');
+  if (btn) btn.disabled = !isAdmin;
+  if (status) status.textContent = valText;
+  if (badge) badge.textContent = `${state.appLang === 'en' ? 'Limit' : 'Batas'}: ${valText}`;
+}
+
+async function saveTktThresholdSetting() {
+  const isEn = state.appLang === 'en';
+  const value = Number(String(document.getElementById('setting-tkt-threshold-idr')?.value || '').replace(/\D/g, ''));
+  if (!(value > 0)) {
+    showToast(isEn ? 'Enter a TKT threshold above 0' : 'Isi batas TKT lebih dari 0', 'warning');
+    return;
+  }
+  try {
+    const data = await (await authFetch('/api/settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tkt_threshold_idr: String(value) })
+    })).json();
+    if (!data.success) throw new Error(data.message || 'Gagal menyimpan');
+    state.settings.tkt_threshold_idr = String(value);
+    renderTktThresholdSetting();
+    updateTktAlertBanner();
+    showToast(isEn ? 'TKT limit saved' : 'Batas TKT disimpan', 'success');
+  } catch (err) {
+    showToast(`${isEn ? 'Failed to save' : 'Gagal menyimpan'}: ${err.message}`, 'error');
+  }
+}
+
+function renderReportingIdsSetting() {
+  const sipesatInput = document.getElementById('setting-sipesat-id-pjk');
+  const lkuInput = document.getElementById('setting-lku-reporter-code');
+  const status = document.getElementById('sipesat-id-status');
+  const btn = document.getElementById('btn-save-reporting-ids');
+  const isAdmin = state.user && state.user.role === 'ADMIN';
+  const idPjk = state.settings?.sipesat_id_pjk || '';
+  const lkuCode = state.settings?.lku_reporter_code || '';
+  if (sipesatInput && document.activeElement !== sipesatInput) sipesatInput.value = idPjk;
+  if (lkuInput && document.activeElement !== lkuInput) lkuInput.value = lkuCode;
+  if (sipesatInput) sipesatInput.disabled = !isAdmin;
+  if (lkuInput) lkuInput.disabled = !isAdmin;
+  if (btn) btn.disabled = !isAdmin;
+  if (status) {
+    status.textContent = idPjk ? `ID PJK: ${idPjk}` : (state.appLang === 'en' ? 'Not set' : 'Belum diatur');
+  }
+}
+
+async function saveReportingIdsSetting() {
+  const isEn = state.appLang === 'en';
+  const sipesatId = (document.getElementById('setting-sipesat-id-pjk')?.value || '').trim();
+  const lkuCode = (document.getElementById('setting-lku-reporter-code')?.value || '').trim();
+  try {
+    const data = await (await authFetch('/api/settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sipesat_id_pjk: sipesatId, lku_reporter_code: lkuCode })
+    })).json();
+    if (!data.success) throw new Error(data.message || 'Gagal menyimpan');
+    state.settings.sipesat_id_pjk = sipesatId;
+    state.settings.lku_reporter_code = lkuCode;
+    renderReportingIdsSetting();
+    showToast(isEn ? 'Reporting IDs saved' : 'ID pelapor disimpan', 'success');
   } catch (err) {
     showToast(`${isEn ? 'Failed to save' : 'Gagal menyimpan'}: ${err.message}`, 'error');
   }
@@ -3045,6 +3318,14 @@ function reportPeriodQuery() {
 
 async function openComplianceReports() {
   document.getElementById('compliance-period').textContent = reportPeriodQuery().label;
+  renderTktThresholdSetting();
+  const filter = getHistoryDateFilterState();
+  const sEl = document.getElementById('sipesat-start-date');
+  const eEl = document.getElementById('sipesat-end-date');
+  const today = storeToday();
+  if (sEl && !sEl.value) sEl.value = filter.startDate || (today.slice(0, 8) + '01');
+  if (eEl && !eEl.value) eEl.value = filter.endDate || today;
+  switchComplianceTab('general');
   document.getElementById('modal-compliance-report').classList.remove('hidden');
   try {
     const data = await (await authFetch('/api/reports/nationalities')).json();
@@ -3053,6 +3334,196 @@ async function openComplianceReports() {
     sel.innerHTML = '<option value="">Pilih kewarganegaraan</option>' + (data.data || []).map(n => `<option>${escapeHtml(n)}</option>`).join('');
     sel.value = keep;
   } catch { /* list stays as it was */ }
+}
+
+function switchComplianceTab(tabKey) {
+  const keys = ['general', 'payment', 'tkt-tkm', 'sipesat'];
+  const active = keys.includes(tabKey) ? tabKey : 'general';
+  document.querySelectorAll('.comp-tab').forEach(btn => {
+    const on = btn.dataset.compTab === active;
+    btn.setAttribute('aria-selected', String(on));
+    btn.className = on
+      ? 'comp-tab px-3.5 py-2 rounded-lg text-xs font-semibold bg-brand text-navy-950 transition-colors min-h-[40px]'
+      : 'comp-tab px-3.5 py-2 rounded-lg text-xs font-semibold bg-navy-900 border border-navy-700 text-slate-300 transition-colors min-h-[40px]';
+  });
+  keys.forEach(k => {
+    document.getElementById(`comp-panel-${k}`)?.classList.toggle('hidden', k !== active);
+  });
+}
+
+function paymentReportQuery() {
+  const { qs } = reportPeriodQuery();
+  const txType = document.getElementById('comp-pay-type')?.value || '';
+  const method = document.getElementById('comp-pay-method')?.value || '';
+  let extra = '';
+  if (txType) extra += `&type=${encodeURIComponent(txType)}`;
+  if (method) extra += `&method=${encodeURIComponent(method)}`;
+  return `${qs}${extra}`;
+}
+
+async function loadPaymentMethodsReport() {
+  const box = document.getElementById('comp-pay-preview');
+  const isEn = state.appLang === 'en';
+  try {
+    const data = await (await authFetch(`/api/reports/payment-methods?${paymentReportQuery()}`)).json();
+    if (!data.success) throw new Error(data.message);
+    const r = data.data;
+    const summaryRows = (r.summary || []).map(x => `
+      <tr class="border-t border-navy-700/60">
+        <td class="py-1.5 pr-3 font-medium text-slate-100">${escapeHtml(x.label)}</td>
+        <td class="py-1.5 px-3 text-right num">${x.count}</td>
+        <td class="py-1.5 pl-3 text-right font-semibold text-white num">Rp ${Number(x.total_idr || 0).toLocaleString('id-ID')}</td>
+      </tr>`).join('');
+    box.innerHTML = `
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
+        <div class="p-2.5 rounded-lg bg-navy-800 border border-navy-700">
+          <div class="text-[11px] text-slate-400">${isEn ? 'Total Turnover' : 'Total Transaksi'} (${r.total_count})</div>
+          <div class="text-sm font-bold text-white num">Rp ${Number(r.total_idr || 0).toLocaleString('id-ID')}</div>
+        </div>
+        <div class="p-2.5 rounded-lg bg-navy-800 border border-navy-700">
+          <div class="text-[11px] text-slate-400">${isEn ? 'Cash' : 'Tunai (Kas Harian)'} (${r.cash_pct}%)</div>
+          <div class="text-sm font-bold text-emerald-400 num">Rp ${Number(r.cash_total_idr || 0).toLocaleString('id-ID')}</div>
+        </div>
+        <div class="p-2.5 rounded-lg bg-navy-800 border border-navy-700">
+          <div class="text-[11px] text-slate-400">${isEn ? 'Non-Cash' : 'Non-Tunai (Bank/QRIS)'} (${r.non_cash_pct}%)</div>
+          <div class="text-sm font-bold text-brand num">Rp ${Number(r.non_cash_total_idr || 0).toLocaleString('id-ID')}</div>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead><tr class="text-slate-400 border-b border-navy-700">
+            <th class="py-1.5 pr-3">${isEn ? 'Method' : 'Metode'}</th>
+            <th class="py-1.5 px-3 text-right">${isEn ? 'Count' : 'Jumlah Trx'}</th>
+            <th class="py-1.5 pl-3 text-right">Total IDR</th>
+          </tr></thead>
+          <tbody>${summaryRows || `<tr><td colspan="3" class="py-3 text-center text-slate-400">${isEn ? 'No data' : 'Tidak ada transaksi.'}</td></tr>`}</tbody>
+        </table>
+      </div>`;
+  } catch (err) {
+    showToast(`${isEn ? 'Failed to load' : 'Gagal memuat'}: ${err.message}`, 'error');
+  }
+}
+
+async function printPaymentMethodsPdf() {
+  const isEn = state.appLang === 'en';
+  try {
+    const data = await (await authFetch(`/api/reports/payment-methods?${paymentReportQuery()}`)).json();
+    if (!data.success) throw new Error(data.message);
+    const r = data.data;
+    const company = state.settings.store_company || state.settings.store_name || '';
+    const summaryHtml = (r.summary || []).map(x => `<tr><td class="l">${escapeHtml(x.label)}</td><td>${x.count}</td><td>${fmtIdr2(x.total_idr)}</td></tr>`).join('');
+    const rowsHtml = (r.rows || []).map(x => `<tr>
+      <td class="l">${fmtDmy(x.day)}</td><td class="l">${escapeHtml(x.receipt_no)}</td><td class="l">${escapeHtml(x.type)}</td>
+      <td class="l">${escapeHtml((x.customer_name || '-').toUpperCase())}</td>
+      <td class="l">${escapeHtml(formatPaymentMethod(x.payment_method, 'id', x.payment_ref))}</td>
+      <td>${fmtIdr2(x.total_idr)}</td><td class="l">${escapeHtml(x.teller_name || '-')}</td>
+    </tr>`).join('') || '<tr><td class="l" colspan="7">Tidak ada transaksi pada periode ini.</td></tr>';
+    openReportWindow(`Metode_Pembayaran_${r.startDate}_${r.endDate}`, `
+      <div class="company">${escapeHtml(company)}</div><h1>REKAPITULASI METODE PEMBAYARAN</h1>
+      <table class="meta">
+        <tr><td>Periode</td><td>: ${fmtDmy(r.startDate)} S/D ${fmtDmy(r.endDate)}</td></tr>
+        <tr><td>Tunai</td><td>: Rp ${fmtIdr2(r.cash_total_idr)} (${r.cash_pct}%)</td></tr>
+        <tr><td>Non-Tunai</td><td>: Rp ${fmtIdr2(r.non_cash_total_idr)} (${r.non_cash_pct}%)</td></tr>
+      </table>
+      <table class="data" style="max-width:460px"><thead><tr><th class="l">METODE</th><th>JUMLAH TRX</th><th>TOTAL RUPIAH</th></tr></thead>
+      <tbody>${summaryHtml}</tbody><tfoot><tr class="grand"><td class="l">TOTAL</td><td>${r.total_count}</td><td>${fmtIdr2(r.total_idr)}</td></tr></tfoot></table>
+      <table class="data"><thead><tr><th class="l">TANGGAL</th><th class="l">NO RESI</th><th class="l">TIPE</th><th class="l">NASABAH</th><th class="l">METODE &amp; REF</th><th>TOTAL IDR</th><th class="l">TELLER</th></tr></thead>
+      <tbody>${rowsHtml}</tbody></table>`);
+  } catch (err) {
+    showToast(`${isEn ? 'Report failed' : 'Gagal membuat laporan'}: ${err.message}`, 'error');
+  }
+}
+
+async function showTktReportPdf() {
+  const isEn = state.appLang === 'en';
+  try {
+    const data = await (await authFetch(`/api/reports/tkt?${reportPeriodQuery().qs}`)).json();
+    if (!data.success) throw new Error(data.message);
+    const r = data.data;
+    const company = state.settings.store_company || state.settings.store_name || '';
+    const rowsHtml = (r.rows || []).map(x => `<tr>
+      <td class="l">${fmtDmy(x.day)}</td><td class="l">${escapeHtml(x.receipt_no)}</td><td class="l">${escapeHtml(x.type)}</td>
+      <td class="l">${escapeHtml((x.customer_name || '-').toUpperCase())}</td><td class="l">${escapeHtml(x.customer_id_no || '-')}</td>
+      <td class="l">${escapeHtml(x.items_summary || '-')}</td><td>${fmtIdr2(x.total_idr)}</td><td>${fmtIdr2(x.day_cash_total)}</td>
+      <td class="l">${escapeHtml(x.flag)}</td>
+    </tr>`).join('') || '<tr><td class="l" colspan="9">Tidak ada transaksi tunai yang mencapai batas TKT pada periode ini.</td></tr>';
+    openReportWindow(`Laporan_LTKT_${r.startDate}_${r.endDate}`, `
+      <div class="company">${escapeHtml(company)}</div><h1>LAPORAN TRANSAKSI KEUANGAN TUNAI (TKT / LTKT PPATK)</h1>
+      <table class="meta">
+        <tr><td>Periode</td><td>: ${fmtDmy(r.startDate)} S/D ${fmtDmy(r.endDate)}</td></tr>
+        <tr><td>Batas TKT</td><td>: Rp ${fmtIdr2(r.tkt_threshold)}</td></tr>
+        <tr><td>Jumlah Trx / Nasabah</td><td>: ${r.totals.count} transaksi (${r.totals.unique_customers} nasabah)</td></tr>
+      </table>
+      <table class="data"><thead><tr><th class="l">TANGGAL</th><th class="l">NO RESI</th><th class="l">TIPE</th><th class="l">NASABAH</th><th class="l">NO ID</th><th class="l">VALAS</th><th>TOTAL TUNAI</th><th>AKUMULASI HARIAN</th><th class="l">KATEGORI LTKT</th></tr></thead>
+      <tbody>${rowsHtml}</tbody><tfoot><tr class="grand"><td class="l" colspan="6">TOTAL TKT (${r.totals.count} TRANSAKSI)</td><td>${fmtIdr2(r.totals.total_idr)}</td><td colspan="2"></td></tr></tfoot></table>`);
+  } catch (err) {
+    showToast(`${isEn ? 'Report failed' : 'Gagal membuat laporan'}: ${err.message}`, 'error');
+  }
+}
+
+async function showTkmReportPdf() {
+  const isEn = state.appLang === 'en';
+  try {
+    const data = await (await authFetch(`/api/reports/tkm?${reportPeriodQuery().qs}`)).json();
+    if (!data.success) throw new Error(data.message);
+    const r = data.data;
+    const company = state.settings.store_company || state.settings.store_name || '';
+    const rowsHtml = (r.rows || []).map(x => `<tr>
+      <td class="l">${fmtDmy(x.day)}</td><td class="l">${escapeHtml(x.receipt_no)}</td><td class="l">${escapeHtml(x.type)}</td>
+      <td class="l">${escapeHtml((x.customer_name || '-').toUpperCase())}</td><td class="l">${escapeHtml(x.customer_id_no || '-')}</td>
+      <td class="l">${escapeHtml(x.items_summary || '-')}</td><td>${fmtIdr2(x.total_idr)}</td>
+      <td class="l">${escapeHtml((x.indicator_labels || []).join(', '))}</td>
+      <td class="l">${escapeHtml([x.source_of_funds, x.transaction_purpose, x.tkm_notes].filter(Boolean).join(' | ') || '-')}</td>
+    </tr>`).join('') || '<tr><td class="l" colspan="9">Tidak ada transaksi mencurigakan (TKM) pada periode ini.</td></tr>';
+    openReportWindow(`Laporan_LTKM_${r.startDate}_${r.endDate}`, `
+      <div class="company">${escapeHtml(company)}</div><h1>LAPORAN TRANSAKSI KEUANGAN MENCURIGAKAN (TKM / LTKM)</h1>
+      <table class="meta">
+        <tr><td>Klasifikasi</td><td>: RAHASIA - INTERNAL APU-PPT (ANTI-TIPPING-OFF)</td></tr>
+        <tr><td>Periode</td><td>: ${fmtDmy(r.startDate)} S/D ${fmtDmy(r.endDate)}</td></tr>
+        <tr><td>Total Kasus</td><td>: ${r.totals.count} transaksi</td></tr>
+      </table>
+      <table class="data"><thead><tr><th class="l">TANGGAL</th><th class="l">NO RESI</th><th class="l">TIPE</th><th class="l">NASABAH</th><th class="l">NO ID</th><th class="l">VALAS</th><th>TOTAL IDR</th><th class="l">INDIKATOR TKM</th><th class="l">SUMBER DANA / TUJUAN / CATATAN</th></tr></thead>
+      <tbody>${rowsHtml}</tbody><tfoot><tr class="grand"><td class="l" colspan="6">TOTAL TKM (${r.totals.count} TRANSAKSI)</td><td>${fmtIdr2(r.totals.total_idr)}</td><td colspan="2"></td></tr></tfoot></table>`);
+  } catch (err) {
+    showToast(`${isEn ? 'Report failed' : 'Gagal membuat laporan'}: ${err.message}`, 'error');
+  }
+}
+
+function sipesatQuery() {
+  const s = document.getElementById('sipesat-start-date')?.value || '';
+  const e = document.getElementById('sipesat-end-date')?.value || '';
+  const today = storeToday();
+  return `startDate=${encodeURIComponent(s || today)}&endDate=${encodeURIComponent(e || s || today)}`;
+}
+
+async function loadSipesatPreview() {
+  const box = document.getElementById('comp-sipesat-preview');
+  const isEn = state.appLang === 'en';
+  try {
+    const data = await (await authFetch(`/api/reports/sipesat?${sipesatQuery()}`)).json();
+    if (!data.success) throw new Error(data.message);
+    const r = data.data;
+    const warn = r.id_pjk ? '' : `<p class="px-3 py-2 text-amber-300 text-xs border-b border-navy-700">${isEn ? 'ID PJK is empty. Configure it in Settings > BI Compliance.' : 'ID PJK belum diisi. Atur pada Pengaturan > Kepatuhan BI sebelum lapor ke PPATK.'}</p>`;
+    const rows = (r.rows || []).map(x => `
+      <tr class="border-t border-navy-700/60">
+        <td class="py-1.5 px-2.5">${escapeHtml(x.kode_nasabah)} (${escapeHtml(x.kategori_label)})</td>
+        <td class="py-1.5 px-2.5 font-semibold text-white">${escapeHtml(x.nama_nasabah)}</td>
+        <td class="py-1.5 px-2.5 num">${escapeHtml(x.no_ktp || x.no_identitas_lain || '-')}</td>
+        <td class="py-1.5 px-2.5 num">${escapeHtml(x.npwp || '-')}</td>
+        <td class="py-1.5 px-2.5">${escapeHtml(x.kewarganegaraan || '-')}</td>
+        <td class="py-1.5 px-2.5 num">${escapeHtml(x.tgl_daftar)}</td>
+      </tr>`).join('');
+    box.innerHTML = `${warn}<table class="w-full text-left border-collapse">
+      <thead><tr class="text-slate-400 border-b border-navy-700">
+        <th class="py-2 px-2.5">Kode</th><th class="py-2 px-2.5">${isEn ? 'Customer Name' : 'Nama Nasabah'}</th>
+        <th class="py-2 px-2.5">KTP / ID Lain</th><th class="py-2 px-2.5">NPWP</th>
+        <th class="py-2 px-2.5">${isEn ? 'Nationality' : 'Negara'}</th><th class="py-2 px-2.5">${isEn ? 'First Date' : 'Tgl Daftar'}</th>
+      </tr></thead>
+      <tbody>${rows || `<tr><td colspan="6" class="p-3 text-center text-slate-400">${isEn ? 'No new customers in this period.' : 'Tidak ada nasabah baru pada periode ini.'}</td></tr>`}</tbody>
+    </table>`;
+  } catch (err) {
+    showToast(`${isEn ? 'Failed to load SIPESAT' : 'Gagal memuat SIPESAT'}: ${err.message}`, 'error');
+  }
 }
 
 // Printable report window in the same style as the BI summary report
@@ -3563,8 +4034,14 @@ function initPhase1Compliance() {
   document.getElementById('btn-save-threshold')?.addEventListener('click', saveThresholdSetting);
   const thr = document.getElementById('setting-threshold-idr');
   if (thr && typeof attachNumFormatter === 'function') attachNumFormatter(thr);
+  document.getElementById('btn-save-tkt-threshold')?.addEventListener('click', saveTktThresholdSetting);
+  const tktThr = document.getElementById('setting-tkt-threshold-idr');
+  if (tktThr && typeof attachNumFormatter === 'function') attachNumFormatter(tktThr);
+  document.getElementById('btn-save-reporting-ids')?.addEventListener('click', saveReportingIdsSetting);
 
   document.getElementById('btn-history-compliance')?.addEventListener('click', openComplianceReports);
+  document.querySelectorAll('.comp-tab').forEach(btn =>
+    btn.addEventListener('click', () => switchComplianceTab(btn.dataset.compTab)));
   document.getElementById('btn-compliance-cust-search')?.addEventListener('click', () => openCustomerSearch('report'));
   document.getElementById('btn-compliance-cust-show')?.addEventListener('click', showCustomerThresholdReport);
   document.getElementById('btn-compliance-nat-show')?.addEventListener('click', showNationalityReport);
@@ -3575,6 +4052,20 @@ function initPhase1Compliance() {
   });
   document.getElementById('btn-ppatk-buy')?.addEventListener('click', () => downloadAuthed(`/api/reports/ppatk/excel?type=BELI&${reportPeriodQuery().qs}`, 'PPATK_Pembelian.xlsx'));
   document.getElementById('btn-ppatk-sell')?.addEventListener('click', () => downloadAuthed(`/api/reports/ppatk/excel?type=JUAL&${reportPeriodQuery().qs}`, 'PPATK_Penjualan.xlsx'));
+
+  document.getElementById('btn-comp-pay-show')?.addEventListener('click', loadPaymentMethodsReport);
+  document.getElementById('btn-comp-pay-pdf')?.addEventListener('click', printPaymentMethodsPdf);
+  document.getElementById('btn-comp-pay-excel')?.addEventListener('click', () =>
+    downloadAuthed(`/api/reports/payment-methods/excel?${paymentReportQuery()}`, 'Metode_Pembayaran.xlsx'));
+  document.getElementById('btn-comp-tkt-show')?.addEventListener('click', showTktReportPdf);
+  document.getElementById('btn-comp-tkt-excel')?.addEventListener('click', () =>
+    downloadAuthed(`/api/reports/tkt/excel?${reportPeriodQuery().qs}`, 'Laporan_LTKT.xlsx'));
+  document.getElementById('btn-comp-tkm-show')?.addEventListener('click', showTkmReportPdf);
+  document.getElementById('btn-comp-tkm-excel')?.addEventListener('click', () =>
+    downloadAuthed(`/api/reports/tkm/excel?${reportPeriodQuery().qs}`, 'Laporan_LTKM.xlsx'));
+  document.getElementById('btn-comp-sipesat-show')?.addEventListener('click', loadSipesatPreview);
+  document.getElementById('btn-comp-sipesat-excel')?.addEventListener('click', () =>
+    downloadAuthed(`/api/reports/sipesat/excel?${sipesatQuery()}`, 'SIPESAT_Nasabah.xlsx'));
 }
 
 function resetForm() {
@@ -3591,21 +4082,27 @@ function resetForm() {
   const catInp = document.getElementById('cust-category'); if (catInp) catInp.value = 'PERSONAL';
   const extraDetails = document.getElementById('cust-extra-details'); if (extraDetails) extraDetails.open = false;
   const pepToggle = document.getElementById('cust-pep-toggle'); if (pepToggle) pepToggle.checked = false;
-  const pepFields = document.getElementById('pep-edd-fields'); if (pepFields) pepFields.classList.add('hidden');
+  const compToggle = document.getElementById('cust-compliance-toggle'); if (compToggle) compToggle.checked = false;
+  const tkmToggle = document.getElementById('tx-tkm-toggle'); if (tkmToggle) tkmToggle.checked = false;
+  document.querySelectorAll('input[name="tkm-indicator"]').forEach(cb => { cb.checked = false; });
+  const tkmNotes = document.getElementById('tx-tkm-notes'); if (tkmNotes) tkmNotes.value = '';
   const pepInst = document.getElementById('pep-institution'); if (pepInst) pepInst.value = '';
   const pepSrc = document.getElementById('pep-source-funds'); if (pepSrc) pepSrc.value = '';
   const pepPur = document.getElementById('pep-purpose'); if (pepPur) pepPur.value = '';
   const pepApp = document.getElementById('check-pep-approval'); if (pepApp) pepApp.checked = false;
   const underType = document.getElementById('underlying-doc-type'); if (underType) underType.value = '';
   const underNo = document.getElementById('underlying-doc-no'); if (underNo) underNo.value = '';
+  const pmSel = document.getElementById('tx-payment-method'); if (pmSel) pmSel.value = 'TUNAI';
+  const pmRef = document.getElementById('tx-payment-ref'); if (pmRef) pmRef.value = '';
   state.isUnderlyingRequired = false;
   const underCard = document.getElementById('card-underlying-warning'); if (underCard) underCard.classList.add('hidden');
+  syncComplianceExtraVisibility();
   updateUnderlyingStatus();
   clearDttotAlert();
   document.getElementById('input-payment').value = '';
   document.getElementById('input-signature-customer').value = '';
   document.getElementById('input-signature-customer').removeAttribute('data-customized');
-  renderCart();
+  syncPaymentMethodUI();
   showToast(state.appLang === 'en' ? 'Form cleared' : 'Form dikosongkan', 'info');
 }
 
@@ -3764,6 +4261,9 @@ function renderReceiptData(tx) {
   const rcptTotalEl = document.getElementById('rcpt-total');
   if (rcptTotalEl) rcptTotalEl.textContent = 'Rp ' + (tx.total_idr || 0).toLocaleString('id-ID');
 
+  const rcptMethodEl = document.getElementById('rcpt-method');
+  if (rcptMethodEl) rcptMethodEl.textContent = formatPaymentMethod(tx.payment_method, state.receiptLang, tx.payment_ref);
+
   const rcptPayEl = document.getElementById('rcpt-payment');
   if (rcptPayEl) rcptPayEl.textContent = 'Rp ' + (tx.paid_amount || tx.total_idr || 0).toLocaleString('id-ID');
 
@@ -3771,8 +4271,9 @@ function renderReceiptData(tx) {
   if (rcptChgEl) rcptChgEl.textContent = 'Rp ' + (tx.change_amount || 0).toLocaleString('id-ID');
 
   const isBeliTx = tx.type === 'BELI';
+  const isCashTx = String(tx.payment_method || 'TUNAI').toUpperCase() === 'TUNAI';
   document.getElementById('rcpt-payment-row')?.classList.toggle('hidden', isBeliTx);
-  document.getElementById('rcpt-change-row')?.classList.toggle('hidden', isBeliTx);
+  document.getElementById('rcpt-change-row')?.classList.toggle('hidden', isBeliTx || !isCashTx);
 }
 
 async function handleDirectBtPrint() {
@@ -3910,6 +4411,7 @@ function buildCurrentFormReceiptData() {
   const pepInstitution = document.getElementById('pep-institution')?.value.trim() || '';
   const sourceOfFunds = document.getElementById('pep-source-funds')?.value || '';
   const transactionPurpose = document.getElementById('pep-purpose')?.value || '';
+  const { method: paymentMethod, paymentRef } = getSelectedPaymentMethod();
   const { total, payment, change } = calculateTotals();
 
   const now = new Date();
@@ -3933,6 +4435,8 @@ function buildCurrentFormReceiptData() {
     is_underlying: isUnderlying ? 1 : 0,
     underlying_type: underlyingType,
     underlying_doc_no: underlyingDocNo,
+    payment_method: paymentMethod,
+    payment_ref: paymentRef,
     customer_signature_name: signatureName.toUpperCase() || custName.toUpperCase(),
     teller_name: getActiveTellerName(),
     total_idr: total,
@@ -4035,9 +4539,12 @@ function handleShareWhatsApp() {
 
   text += `--------------------------------\n`;
   text += `*TOTAL IDR   : Rp ${currentData.total_idr.toLocaleString('id-ID')}*\n`;
+  text += `${isEn ? 'METHOD' : 'METODE'}      : ${formatPaymentMethod(currentData.payment_method, isEn ? 'en' : 'id', currentData.payment_ref)}\n`;
   if (currentData.type !== 'BELI') {
     text += `${isEn ? 'PAYMENT' : 'PEMBAYARAN'}  : Rp ${currentData.paid_amount.toLocaleString('id-ID')}\n`;
-    text += `${isEn ? 'CHANGE' : 'KEMBALIAN'}   : Rp ${currentData.change_amount.toLocaleString('id-ID')}\n`;
+    if (String(currentData.payment_method || 'TUNAI').toUpperCase() === 'TUNAI') {
+      text += `${isEn ? 'CHANGE' : 'KEMBALIAN'}   : Rp ${currentData.change_amount.toLocaleString('id-ID')}\n`;
+    }
   }
   text += `--------------------------------\n`;
   text += isEn 
@@ -4123,7 +4630,9 @@ function renderHistoryTable(transactions) {
            (t.customer_npwp && t.customer_npwp.toLowerCase().includes(search)) ||
            (t.customer_nationality && t.customer_nationality.toLowerCase().includes(search)) ||
            (t.customer_job && t.customer_job.toLowerCase().includes(search)) ||
-           (t.customer_address && t.customer_address.toLowerCase().includes(search));
+           (t.customer_address && t.customer_address.toLowerCase().includes(search)) ||
+           (t.payment_method && t.payment_method.toLowerCase().includes(search)) ||
+           (t.payment_ref && t.payment_ref.toLowerCase().includes(search));
   });
 
   if (filtered.length === 0) {
@@ -4153,6 +4662,14 @@ function renderHistoryTable(transactions) {
       ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400">${isEn ? 'BUY' : 'BELI'}</span>`
       : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400">${isEn ? 'SELL' : 'JUAL'}</span>`;
 
+    const pmCode = String(t.payment_method || 'TUNAI').toUpperCase();
+    const pmBadge = pmCode !== 'TUNAI'
+      ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] bg-teal-500/20 text-teal-300 font-bold border border-teal-500/40" title="${escapeHtml(t.payment_ref || pmCode)}">${escapeHtml(pmCode)}</span>`
+      : '';
+    const tkmBadge = Number(t.is_tkm) === 1
+      ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] bg-rose-500/20 text-rose-300 font-bold border border-rose-500/40" title="${isEn ? 'Suspicious Transaction (Internal STR/LTKM)' : 'Transaksi Mencurigakan (Internal LTKM)'}">TKM</span>`
+      : '';
+
     const itemsSummary = (t.items || []).map(it => `${it.amount.toLocaleString(isEn ? 'en-US' : 'id-ID')} ${it.currency_code}`).join(', ');
 
     tr.innerHTML = `
@@ -4160,9 +4677,11 @@ function renderHistoryTable(transactions) {
       <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">${dateStr}</td>
       <td class="py-2.5 px-3">${typeBadge}</td>
       <td class="py-2.5 px-3 font-sans font-semibold text-white uppercase">
-        ${t.customer_name}
+        ${escapeHtml(t.customer_name || '')}
         ${t.is_pep ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40">PEP</span>' : ''}
         ${t.is_underlying ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] bg-blue-500/20 text-blue-300 font-bold border border-blue-500/40">≥10K</span>' : ''}
+        ${pmBadge}
+        ${tkmBadge}
       </td>
       <td class="py-2.5 px-3 text-slate-300 font-mono">${itemsSummary}</td>
       <td class="py-2.5 px-3 text-right font-bold text-white font-mono">Rp ${t.total_idr.toLocaleString('id-ID')}</td>
@@ -5643,18 +6162,15 @@ function initEventListeners() {
     checkDttotRealtime(e.target.value);
   });
 
-  // PEP Toggle in Kasir
-  document.getElementById('cust-pep-toggle')?.addEventListener('change', (e) => {
-    const fields = document.getElementById('pep-edd-fields');
-    if (fields) {
-      if (e.target.checked) {
-        fields.classList.remove('hidden');
-      } else {
-        fields.classList.add('hidden');
-      }
-    }
+  // PEP, Source/Purpose, TKM, and Payment Method toggles in Kasir
+  document.getElementById('cust-pep-toggle')?.addEventListener('change', () => {
+    syncComplianceExtraVisibility();
     updateLiveReceiptMetadata();
   });
+  document.getElementById('cust-compliance-toggle')?.addEventListener('change', syncComplianceExtraVisibility);
+  document.getElementById('tx-tkm-toggle')?.addEventListener('change', syncComplianceExtraVisibility);
+  document.getElementById('tx-payment-method')?.addEventListener('change', syncPaymentMethodUI);
+  document.getElementById('tx-payment-ref')?.addEventListener('input', updateLiveReceiptMetadata);
 
   // Underlying Inputs in Kasir
   document.getElementById('underlying-doc-type')?.addEventListener('change', updateLiveReceiptMetadata);
@@ -5709,7 +6225,7 @@ function initEventListeners() {
   // Google Sheets Integration Listeners
   document.getElementById('btn-save-sheets-config')?.addEventListener('click', handleSaveSheetsConfig);
   document.getElementById('btn-sheets-test')?.addEventListener('click', testGoogleSheetsConnection);
-  document.getElementById('btn-sheets-sync-today')?.addEventListener('click', () => syncTransactionsToGoogleSheets());
+  document.getElementById('btn-sheets-sync-today')?.addEventListener('click', () => syncTransactionsToGoogleSheets(true));
   document.getElementById('btn-open-sheets-guide')?.addEventListener('click', openGoogleSheetsGuideModal);
   document.getElementById('btn-open-sheets-guide-link')?.addEventListener('click', openGoogleSheetsGuideModal);
   document.getElementById('btn-close-modal-sheets-guide')?.addEventListener('click', closeGoogleSheetsGuideModal);
@@ -5917,7 +6433,7 @@ async function saveGoogleSheetsSettings(url) {
   }
 }
 
-async function syncTransactionsToGoogleSheets() {
+async function syncTransactionsToGoogleSheets(onlyToday = false) {
   const isEn = state.appLang === 'en';
   const url = (document.getElementById('setting-sheets-url')?.value || state.settings.google_sheets_url || '').trim();
 
@@ -5930,7 +6446,12 @@ async function syncTransactionsToGoogleSheets() {
 
   const filter = getHistoryDateFilterState();
   const payload = { url };
-  if (filter.isAll) {
+  let periodLabel = filter.label;
+  if (onlyToday) {
+    const today = typeof storeToday === 'function' ? storeToday() : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Makassar' });
+    payload.date = today;
+    periodLabel = today;
+  } else if (filter.isAll) {
     payload.all = true;
   } else if (filter.startDate && filter.endDate) {
     payload.startDate = filter.startDate;
@@ -5939,7 +6460,7 @@ async function syncTransactionsToGoogleSheets() {
     payload.date = filter.startDate || filter.endDate;
   }
 
-  showToast(isEn ? `Syncing transactions (${filter.label}) to Google Sheets...` : `Menyinkronkan transaksi (${filter.label}) ke Google Sheets...`, 'info');
+  showToast(isEn ? `Syncing transactions (${periodLabel}) to Google Sheets...` : `Menyinkronkan transaksi (${periodLabel}) ke Google Sheets...`, 'info');
 
   try {
     const res = await authFetch('/api/sheets/sync', {
@@ -6600,6 +7121,7 @@ async function handleLogin(e) {
       await loadRates();
       await loadReportsSummary();
       await loadHistory();
+      refreshTodayCashCache();
       if (normUser.role === 'ADMIN') {
         loadUsersList();
       } else {
@@ -6959,6 +7481,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadRates();
     await updateOfflineQueueBadge();
     await checkOnlineStatus();
+    refreshTodayCashCache();
     if (state.user && state.user.role === 'ADMIN') {
       loadUsersList();
     } else {

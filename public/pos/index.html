@@ -485,6 +485,7 @@
        leaving light-theme text (e.g. "PEMBAYARAN (IDR)") at ~1.6:1 contrast */
     html.light .bg-navy-850\/50,
     html.light .bg-navy-850\/80,
+    html.light .bg-navy-900\/50,
     html.light .bg-navy-900\/60,
     html.light .bg-navy-900\/80,
     html.light .bg-navy-900\/90 {
@@ -611,12 +612,28 @@
       color: #9f1239 !important;
     }
 
-    /* Cyan Overrides for Light Theme */
+    /* Cyan & Teal & Blue Overrides for Light Theme */
     html.light .text-cyan-400 {
       color: #0e7490 !important;
     }
     html.light .text-teal-400 {
       color: #0f766e !important;
+    }
+    html.light .text-teal-300 {
+      color: #115e59 !important;
+    }
+    html.light .bg-teal-500\/20 {
+      background-color: #ccfbf1 !important;
+      border-color: #5eead4 !important;
+      color: #115e59 !important;
+    }
+    html.light .text-blue-300 {
+      color: #1d4ed8 !important;
+    }
+    html.light .bg-blue-500\/20 {
+      background-color: #dbeafe !important;
+      border-color: #93c5fd !important;
+      color: #1d4ed8 !important;
     }
 
     /* Form Inputs, Selects, and Textareas */
@@ -751,6 +768,29 @@
     html.light #pep-edd-fields {
       background-color: #fffbeb !important;
       border-color: #fcd34d !important;
+    }
+    html.light #tx-compliance-extra {
+      background-color: #f8fafc !important;
+      border-color: #cbd5e1 !important;
+      color: #0f172a !important;
+    }
+    html.light #tkm-indicators-box {
+      background-color: #ffffff !important;
+      border-color: #cbd5e1 !important;
+    }
+    html.light #tkt-cash-alert {
+      background-color: #fffbeb !important;
+      border-color: #f59e0b !important;
+      color: #92400e !important;
+    }
+    html.light .comp-tab[aria-selected="true"] {
+      background-color: #0f766e !important;
+      color: #ffffff !important;
+    }
+    html.light .comp-tab:not([aria-selected="true"]) {
+      background-color: #f1f5f9 !important;
+      color: #334155 !important;
+      border-color: #cbd5e1 !important;
     }
     html.light #subtab-panel-compliance {
       background-color: #ffffff !important;
@@ -1496,22 +1536,36 @@
               </div>
             </details>
 
-            <!-- PEP & Enhanced Due Diligence -->
-            <div class="mt-4 pt-4 border-t border-navy-700">
-              <label class="flex items-center gap-2 cursor-pointer select-none">
-                <input type="checkbox" id="cust-pep-toggle" class="w-4 h-4 rounded text-brand bg-navy-900 border-navy-600 focus:ring-brand/40">
-                <span class="text-[13px] font-medium text-slate-300" id="lbl-cust-pep">Customer adalah PEP (pejabat publik)</span>
-              </label>
+            <!-- PEP, Source of Funds, Purpose & TKM (SINTA / APU-PPT) -->
+            <div class="mt-4 pt-4 border-t border-navy-700 space-y-3">
+              <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                  <input type="checkbox" id="cust-pep-toggle" class="w-4 h-4 rounded text-brand bg-navy-900 border-navy-600 focus:ring-brand/40">
+                  <span class="text-[13px] font-medium text-slate-300" id="lbl-cust-pep">Customer adalah PEP (pejabat publik)</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                  <input type="checkbox" id="cust-compliance-toggle" class="w-4 h-4 rounded text-brand bg-navy-900 border-navy-600 focus:ring-brand/40">
+                  <span class="text-[13px] font-medium text-slate-300" id="lbl-cust-compliance-extra">Sumber Dana, Tujuan &amp; TKM (KUPVA BB)</span>
+                </label>
+              </div>
 
-              <div id="pep-edd-fields" class="hidden mt-3 p-3 rounded-lg bg-amber-950/20 border border-amber-500/40 space-y-3">
+              <div id="pep-edd-fields" class="hidden p-3 rounded-lg bg-amber-950/20 border border-amber-500/40 space-y-3">
                 <p class="text-[12px] text-amber-300 leading-snug" id="txt-edd-mandate">PBI APU PPT: Nasabah PEP wajib menjalani Enhanced Due Diligence (EDD) dan Persetujuan Direksi.</p>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label for="pep-institution" class="pos-label" id="lbl-pep-institution">Institusi / jabatan *</label>
+                  <input type="text" id="pep-institution" placeholder="Anggota DPR, kementerian" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500">
+                </div>
+                <label class="flex items-start gap-2 cursor-pointer select-none">
+                  <input type="checkbox" id="check-pep-approval" class="w-4 h-4 mt-0.5 rounded text-amber-500 bg-navy-900 border-navy-600 focus:ring-amber-400">
+                  <span class="text-[13px] text-slate-300 leading-snug" id="lbl-pep-approval">Saya mengonfirmasi bahwa transaksi nasabah PEP ini telah mendapatkan <b>Persetujuan Direksi / Senior Management</b> sesuai standar kepatuhan Bank Indonesia.</span>
+                </label>
+              </div>
+
+              <div id="tx-compliance-extra" class="hidden p-3 rounded-lg bg-navy-900/70 border border-navy-700 space-y-3">
+                <p class="text-[12px] text-slate-400 leading-snug" id="txt-compliance-extra-hint">Sumber dana dan tujuan transaksi wajib diisi untuk nasabah PEP, transaksi melewati Threshold (&ge; USD 10.000), atau transaksi mencurigakan (TKM).</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label for="pep-institution" class="pos-label" id="lbl-pep-institution">Institusi / jabatan *</label>
-                    <input type="text" id="pep-institution" placeholder="Anggota DPR, kementerian" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500">
-                  </div>
-                  <div>
-                    <label for="pep-source-funds" class="pos-label" id="lbl-pep-source">Sumber dana *</label>
+                    <label for="pep-source-funds" class="pos-label" id="lbl-pep-source">Sumber dana</label>
                     <select id="pep-source-funds" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100">
                       <option value="" id="opt-source-none">Pilih sumber dana</option>
                       <option value="GAJI" id="opt-source-salary">Gaji / Penghasilan Resmi</option>
@@ -1523,7 +1577,7 @@
                     </select>
                   </div>
                   <div>
-                    <label for="pep-purpose" class="pos-label" id="lbl-pep-purpose">Tujuan transaksi *</label>
+                    <label for="pep-purpose" class="pos-label" id="lbl-pep-purpose">Tujuan transaksi</label>
                     <select id="pep-purpose" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100">
                       <option value="" id="opt-purpose-none">Pilih tujuan</option>
                       <option value="LIBURAN" id="opt-purpose-holiday">Wisata / Liburan LN</option>
@@ -1536,10 +1590,47 @@
                     </select>
                   </div>
                 </div>
-                <label class="flex items-start gap-2 cursor-pointer select-none">
-                  <input type="checkbox" id="check-pep-approval" class="w-4 h-4 mt-0.5 rounded text-amber-500 bg-navy-900 border-navy-600 focus:ring-amber-400">
-                  <span class="text-[13px] text-slate-300 leading-snug" id="lbl-pep-approval">Saya mengonfirmasi bahwa transaksi nasabah PEP ini telah mendapatkan <b>Persetujuan Direksi / Senior Management</b> sesuai standar kepatuhan Bank Indonesia.</span>
-                </label>
+
+                <!-- TKM (Transaksi Keuangan Mencurigakan) -->
+                <div class="pt-3 border-t border-navy-700/70 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="flex items-center gap-2 cursor-pointer select-none">
+                      <input type="checkbox" id="tx-tkm-toggle" class="w-4 h-4 rounded text-rose-500 bg-navy-900 border-navy-600 focus:ring-rose-400">
+                      <span class="text-[13px] font-semibold text-rose-300" id="lbl-tx-tkm">Tandai Transaksi Mencurigakan (TKM / LTKM)</span>
+                    </label>
+                    <span class="text-[11px] text-slate-400" id="lbl-tkm-internal-hint">Internal APU-PPT (tidak dicetak ke struk)</span>
+                  </div>
+
+                  <div id="tkm-indicators-box" class="hidden p-3 rounded-lg bg-navy-950/70 border border-rose-500/40 space-y-3 text-xs">
+                    <p class="text-[12px] text-rose-300 font-medium" id="lbl-tkm-req-hint">Minimal satu indikator TKM wajib dipilih jika transaksi ditandai mencurigakan.</p>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div class="space-y-1.5">
+                        <div class="font-semibold text-slate-200 text-[12px]" id="lbl-tkm-grp-behavior">Perilaku Nasabah</div>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="MENOLAK_ID" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Menolak Identifikasi</span></label>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="DATA_PALSU" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Memberikan Data Palsu</span></label>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="GUGUP_MEMAKSA" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Gugup atau Memaksa</span></label>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="PIHAK_KETIGA" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Didampingi Pihak Ketiga</span></label>
+                      </div>
+                      <div class="space-y-1.5">
+                        <div class="font-semibold text-slate-200 text-[12px]" id="lbl-tkm-grp-profile">Profil &amp; Transaksi</div>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="TIDAK_SESUAI_PROFIL" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Ketidaksesuaian Profil</span></label>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="REKENING_DORMANT" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Aktivitas Rekening Dormant</span></label>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="TANPA_TUJUAN_EKONOMI" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Tanpa Tujuan Ekonomi</span></label>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="FREKUENSI_TINGGI" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Frekuensi Tinggi Aliran Dana</span></label>
+                      </div>
+                      <div class="space-y-1.5">
+                        <div class="font-semibold text-slate-200 text-[12px]" id="lbl-tkm-grp-kupva">Khusus KUPVA BB</div>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="STRUCTURING" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Pecahan / Structuring</span></label>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="MATA_UANG_TIDAK_LAZIM" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Mata Uang Tidak Lazim</span></label>
+                        <label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" name="tkm-indicator" value="BANYAK_NAMA" class="mt-0.5 rounded border-navy-600"><span class="text-slate-300">Penggunaan Banyak Nama</span></label>
+                      </div>
+                    </div>
+                    <div>
+                      <label for="tx-tkm-notes" class="pos-label" id="lbl-tkm-notes">Keterangan tambahan TKM (opsional)</label>
+                      <input type="text" id="tx-tkm-notes" maxlength="500" placeholder="Jelaskan kronologi atau alasan kecurigaan..." class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500">
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1652,6 +1743,29 @@
             <div class="mt-3">
               <span class="block text-[13px] font-medium text-slate-400" id="lbl-total-idr">Total</span>
               <span id="calc-total-idr" class="pos-summary__total num" aria-live="polite">Rp 0</span>
+            </div>
+
+            <!-- Payment Method (Tunai vs Bank/QRIS/Card) for LKU Kas/Bank & TKT detection -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+              <div>
+                <label for="tx-payment-method" class="pos-label" id="lbl-tx-payment-method">Metode pembayaran</label>
+                <select id="tx-payment-method" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 font-semibold">
+                  <option value="TUNAI">Tunai (Kasir)</option>
+                  <option value="TRANSFER">Transfer Bank</option>
+                  <option value="QRIS">QRIS</option>
+                  <option value="DEBIT">Kartu Debit</option>
+                  <option value="KREDIT">Kartu Kredit</option>
+                  <option value="EWALLET">E-Wallet</option>
+                </select>
+              </div>
+              <div id="payment-ref-wrap" class="hidden">
+                <label for="tx-payment-ref" class="pos-label" id="lbl-tx-payment-ref">Bank / no. referensi</label>
+                <input type="text" id="tx-payment-ref" maxlength="120" placeholder="BCA, Mandiri, atau ref" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500">
+              </div>
+            </div>
+
+            <div id="tkt-cash-alert" role="status" class="hidden mt-3 px-3 py-2 rounded-lg bg-amber-950/40 border border-amber-400/60 text-amber-200 text-[12px] font-semibold leading-snug">
+              TKT (LTKT PPATK): Transaksi tunai mencapai batas TKT dan otomatis masuk laporan LTKT.
             </div>
 
             <!-- JUAL: cash received + change -->
@@ -1833,6 +1947,10 @@
                     <div class="flex justify-between font-bold text-xs sm:text-sm text-black">
                       <span id="lbl-rcpt-total">TOTAL IDR</span>
                       <span id="rcpt-total">Rp 0</span>
+                    </div>
+                    <div id="rcpt-method-row" class="flex justify-between text-gray-700">
+                      <span id="lbl-rcpt-method">METODE</span>
+                      <span id="rcpt-method">Tunai</span>
                     </div>
                     <div id="rcpt-payment-row" class="flex justify-between text-gray-700">
                       <span id="lbl-rcpt-payment">PEMBAYARAN</span>
@@ -2891,10 +3009,45 @@
             </li>
             <li class="grid sm:grid-cols-[13rem_1fr] gap-x-4 gap-y-1 py-3">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-sm font-semibold text-slate-100">PEP & EDD</span>
+                <span class="text-sm font-semibold text-slate-100">Batas tunai TKT (LTKT)</span>
+                <span class="set-status num" id="tkt-threshold-status">Rp 500.000.000</span>
+              </div>
+              <div class="space-y-2">
+                <p class="text-[13px] text-slate-300 max-w-prose">Transaksi tunai tunggal atau akumulasi harian per nasabah mencapai batas ini masuk ke Laporan Transaksi Keuangan Tunai (LTKT PPATK).</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label for="setting-tkt-threshold-idr" class="sr-only">Batas TKT dalam Rupiah</label>
+                  <span class="text-[13px] text-slate-400">Rp</span>
+                  <input type="text" inputmode="numeric" id="setting-tkt-threshold-idr" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500 num !w-44" value="500.000.000">
+                  <button type="button" id="btn-save-tkt-threshold" class="set-btn set-btn--secondary set-btn--sm">Simpan TKT</button>
+                </div>
+              </div>
+            </li>
+            <li class="grid sm:grid-cols-[13rem_1fr] gap-x-4 gap-y-1 py-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-semibold text-slate-100">Integrasi SIPESAT &amp; LKU</span>
+                <span class="set-status" id="sipesat-id-status">ID PJK</span>
+              </div>
+              <div class="space-y-2">
+                <p class="text-[13px] text-slate-300 max-w-prose">Identitas pelapor PJK untuk export template Excel SIPESAT (PPATK) dan Sandi Kode Pelapor BI (LKU).</p>
+                <div class="flex flex-wrap items-end gap-2">
+                  <div>
+                    <label for="setting-sipesat-id-pjk" class="pos-label">ID PJK (SIPESAT)</label>
+                    <input type="text" id="setting-sipesat-id-pjk" maxlength="40" placeholder="Kode ID PJK PPATK" class="pos-input bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500 !w-44">
+                  </div>
+                  <div>
+                    <label for="setting-lku-reporter-code" class="pos-label">Sandi Pelapor LKU BI</label>
+                    <input type="text" id="setting-lku-reporter-code" maxlength="40" placeholder="Sandi kode pelapor" class="pos-input bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500 !w-44">
+                  </div>
+                  <button type="button" id="btn-save-reporting-ids" class="set-btn set-btn--secondary set-btn--sm">Simpan ID pelapor</button>
+                </div>
+              </div>
+            </li>
+            <li class="grid sm:grid-cols-[13rem_1fr] gap-x-4 gap-y-1 py-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-semibold text-slate-100">PEP, TKM &amp; EDD</span>
                 <span class="set-status set-status--warn">Risiko tinggi</span>
               </div>
-              <p class="text-[13px] text-slate-300 max-w-prose">Nasabah PEP (Politically Exposed Person) wajib ditelusuri sumber dana dan tujuan transaksinya, dengan persetujuan Direksi.</p>
+              <p class="text-[13px] text-slate-300 max-w-prose">Nasabah PEP wajib mengisi instansi, sumber dana, tujuan, serta persetujuan Direksi. Transaksi mencurigakan ditandai kasir lewat checklist indikator TKM (internal, tidak tercetak di struk).</p>
             </li>
             <li class="grid sm:grid-cols-[13rem_1fr] gap-x-4 gap-y-1 py-3">
               <div class="flex flex-wrap items-center gap-2">
@@ -3192,7 +3345,8 @@
                 - Klik ikon roda gigi &gt; pilih jenis <strong>Aplikasi Web (Web app)</strong>.<br>
                 - Jalankan sebagai (Execute as): <strong>Saya (Me)</strong>.<br>
                 - Siapa yang memiliki akses (Who has access): <strong>Siapa saja (Anyone)</strong>.<br>
-                - Klik <strong>Terapkan (Deploy)</strong>, berikan izin akses Google jika diminta, lalu salin <strong>URL Aplikasi Web</strong> yang berakhiran <code class="text-emerald-400 bg-navy-900 px-1 py-0.5 rounded">/exec</code>.
+                - Klik <strong>Terapkan (Deploy)</strong>, berikan izin akses Google jika diminta, lalu salin <strong>URL Aplikasi Web</strong> yang berakhiran <code class="text-emerald-400 bg-navy-900 px-1 py-0.5 rounded">/exec</code>.<br>
+                <span class="text-amber-300 text-[12px]">* Jika memperbarui script lama: klik <strong>Terapkan &gt; Kelola penerapan (Manage deployments) &gt; ikon Edit (pensil) &gt; Versi: Versi baru (New version) &gt; Terapkan</strong> agar URL lama memakai kode terbaru.</span>
               </p>
             </div>
           </li>
@@ -3404,51 +3558,140 @@
 
   <!-- Modal: compliance reports (period from the History date filter) -->
   <div id="modal-compliance-report" class="fixed inset-0 z-50 bg-black/75 flex items-start sm:items-center justify-center p-3 hidden" role="dialog" aria-modal="true" aria-labelledby="compliance-title">
-    <div class="bg-navy-800 border border-navy-700 rounded-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto max-w-xl">
+    <div class="bg-navy-800 border border-navy-700 rounded-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto max-w-3xl">
       <div class="flex items-center justify-between pb-3 border-b border-navy-700">
         <div>
-          <h3 class="font-bold text-white text-base" id="compliance-title">Laporan Kepatuhan</h3>
-          <p class="text-[12px] text-slate-400">Periode: <span id="compliance-period" class="num">-</span> (ubah lewat filter tanggal Riwayat)</p>
+          <h3 class="font-bold text-white text-base" id="compliance-title">Laporan Kepatuhan &amp; SINTA</h3>
+          <p class="text-[12px] text-slate-400">Periode aktif: <span id="compliance-period" class="num">-</span> (diambil dari filter tanggal Riwayat)</p>
         </div>
-        <button type="button" class="js-close-modal text-slate-400 hover:text-white text-2xl font-bold leading-none" aria-label="Tutup">&times;</button>
+        <button type="button" class="js-close-modal w-10 h-10 flex items-center justify-center rounded-lg text-slate-400 hover:text-white text-2xl font-bold leading-none" aria-label="Tutup">&times;</button>
       </div>
 
-      <section class="space-y-2">
-        <h4 class="text-sm font-semibold text-slate-100">Threshold by Customer</h4>
-        <p class="text-[12px] text-slate-400">Total transaksi satu customer dalam periode, dibandingkan dengan batas threshold.</p>
-        <div class="flex gap-2">
-          <input type="text" id="compliance-cust-id" placeholder="No. ID customer" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500 uppercase">
-          <button type="button" id="btn-compliance-cust-search" class="set-btn set-btn--secondary shrink-0">Cari</button>
-          <button type="button" id="btn-compliance-cust-show" class="set-btn set-btn--primary shrink-0">Tampilkan</button>
-        </div>
-      </section>
+      <!-- Modal section tabs -->
+      <div class="flex flex-wrap gap-2" role="tablist" aria-label="Kategori laporan kepatuhan">
+        <button type="button" role="tab" aria-selected="true" data-comp-tab="general" class="comp-tab px-3.5 py-2 rounded-lg text-xs font-semibold bg-brand text-navy-950 transition-colors min-h-[40px]">Threshold &amp; PPATK</button>
+        <button type="button" role="tab" aria-selected="false" data-comp-tab="payment" class="comp-tab px-3.5 py-2 rounded-lg text-xs font-semibold bg-navy-900 border border-navy-700 text-slate-300 transition-colors min-h-[40px]">Metode Pembayaran</button>
+        <button type="button" role="tab" aria-selected="false" data-comp-tab="tkt-tkm" class="comp-tab px-3.5 py-2 rounded-lg text-xs font-semibold bg-navy-900 border border-navy-700 text-slate-300 transition-colors min-h-[40px]">TKT &amp; TKM</button>
+        <button type="button" role="tab" aria-selected="false" data-comp-tab="sipesat" class="comp-tab px-3.5 py-2 rounded-lg text-xs font-semibold bg-navy-900 border border-navy-700 text-slate-300 transition-colors min-h-[40px]">Pelaporan SIPESAT</button>
+      </div>
 
-      <section class="space-y-2 pt-3 border-t border-navy-700">
-        <h4 class="text-sm font-semibold text-slate-100">Transaksi by Negara</h4>
-        <div class="flex flex-wrap gap-2">
-          <select id="compliance-nationality" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500 !w-auto flex-1 min-w-[12rem]"><option value="">Pilih kewarganegaraan</option></select>
-          <button type="button" id="btn-compliance-nat-show" class="set-btn set-btn--primary shrink-0">Tampilkan</button>
-          <button type="button" id="btn-compliance-nat-excel" class="set-btn set-btn--secondary shrink-0">Excel</button>
-        </div>
-      </section>
+      <!-- Tab 1: General Threshold & Country & PPATK -->
+      <div id="comp-panel-general" role="tabpanel" class="space-y-4">
+        <section class="space-y-2">
+          <h4 class="text-sm font-semibold text-slate-100">Threshold by Customer</h4>
+          <p class="text-[12px] text-slate-400">Total transaksi satu customer dalam periode, dibandingkan dengan batas threshold.</p>
+          <div class="flex flex-wrap gap-2">
+            <input type="text" id="compliance-cust-id" placeholder="No. ID customer" class="pos-input flex-1 min-w-[12rem] bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500 uppercase">
+            <button type="button" id="btn-compliance-cust-search" class="set-btn set-btn--secondary shrink-0">Cari</button>
+            <button type="button" id="btn-compliance-cust-show" class="set-btn set-btn--primary shrink-0">Tampilkan</button>
+          </div>
+        </section>
 
-      <section class="space-y-2 pt-3 border-t border-navy-700">
-        <h4 class="text-sm font-semibold text-slate-100">Laporan valas BN</h4>
-        <p class="text-[12px] text-slate-400">Total valas dan rupiah per mata uang (by date: pilih satu hari di filter; by periode: pilih rentang).</p>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" id="btn-volume-buy" class="set-btn set-btn--secondary">Pembelian Valas BN</button>
-          <button type="button" id="btn-volume-sell" class="set-btn set-btn--secondary">Penjualan Valas BN</button>
-        </div>
-      </section>
+        <section class="space-y-2 pt-3 border-t border-navy-700">
+          <h4 class="text-sm font-semibold text-slate-100">Transaksi by Negara</h4>
+          <div class="flex flex-wrap gap-2">
+            <select id="compliance-nationality" class="pos-input w-full bg-navy-900 border border-navy-600 rounded-lg text-slate-100 placeholder-slate-500 !w-auto flex-1 min-w-[12rem]"><option value="">Pilih kewarganegaraan</option></select>
+            <button type="button" id="btn-compliance-nat-show" class="set-btn set-btn--primary shrink-0">Tampilkan</button>
+            <button type="button" id="btn-compliance-nat-excel" class="set-btn set-btn--secondary shrink-0">Excel</button>
+          </div>
+        </section>
 
-      <section class="space-y-2 pt-3 border-t border-navy-700">
-        <h4 class="text-sm font-semibold text-slate-100">Export PPATK (Excel)</h4>
-        <p class="text-[12px] text-slate-400">Satu baris per valas, lengkap dengan tanggal lahir, kategori konsumen dan status PEP.</p>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" id="btn-ppatk-buy" class="set-btn set-btn--secondary">Pembelian Valas (PPATK)</button>
-          <button type="button" id="btn-ppatk-sell" class="set-btn set-btn--secondary">Penjualan Valas (PPATK)</button>
+        <section class="space-y-2 pt-3 border-t border-navy-700">
+          <h4 class="text-sm font-semibold text-slate-100">Laporan valas BN</h4>
+          <p class="text-[12px] text-slate-400">Total valas dan rupiah per mata uang (by date: pilih satu hari di filter; by periode: pilih rentang).</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-volume-buy" class="set-btn set-btn--secondary">Pembelian Valas BN</button>
+            <button type="button" id="btn-volume-sell" class="set-btn set-btn--secondary">Penjualan Valas BN</button>
+          </div>
+        </section>
+
+        <section class="space-y-2 pt-3 border-t border-navy-700">
+          <h4 class="text-sm font-semibold text-slate-100">Export PPATK (Excel)</h4>
+          <p class="text-[12px] text-slate-400">Satu baris per valas, lengkap dengan tanggal lahir, kategori konsumen dan status PEP.</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-ppatk-buy" class="set-btn set-btn--secondary">Pembelian Valas (PPATK)</button>
+            <button type="button" id="btn-ppatk-sell" class="set-btn set-btn--secondary">Penjualan Valas (PPATK)</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Tab 2: Payment Methods -->
+      <div id="comp-panel-payment" role="tabpanel" class="hidden space-y-4">
+        <div class="flex flex-wrap items-end gap-2">
+          <div>
+            <label for="comp-pay-type" class="pos-label">Jenis Transaksi</label>
+            <select id="comp-pay-type" class="pos-input bg-navy-900 border border-navy-600 rounded-lg text-slate-100 !w-36">
+              <option value="">Semua</option>
+              <option value="BELI">BELI (BNB)</option>
+              <option value="JUAL">JUAL (BNS)</option>
+            </select>
+          </div>
+          <div>
+            <label for="comp-pay-method" class="pos-label">Metode</label>
+            <select id="comp-pay-method" class="pos-input bg-navy-900 border border-navy-600 rounded-lg text-slate-100 !w-44">
+              <option value="">Semua Metode</option>
+              <option value="TUNAI">Tunai</option>
+              <option value="TRANSFER">Transfer Bank</option>
+              <option value="QRIS">QRIS</option>
+              <option value="DEBIT">Kartu Debit</option>
+              <option value="KREDIT">Kartu Kredit</option>
+              <option value="EWALLET">E-Wallet</option>
+            </select>
+          </div>
+          <button type="button" id="btn-comp-pay-show" class="set-btn set-btn--primary">Muat Ringkasan</button>
+          <button type="button" id="btn-comp-pay-pdf" class="set-btn set-btn--secondary">Cetak PDF</button>
+          <button type="button" id="btn-comp-pay-excel" class="set-btn set-btn--secondary">Excel</button>
         </div>
-      </section>
+        <div id="comp-pay-preview" class="text-[13px] text-slate-300 border border-navy-700 rounded-xl p-3 bg-navy-900/50">
+          Klik "Muat Ringkasan" untuk melihat komposisi pembayaran Tunai vs Non-Tunai pada periode ini.
+        </div>
+      </div>
+
+      <!-- Tab 3: TKT & TKM (PPATK) -->
+      <div id="comp-panel-tkt-tkm" role="tabpanel" class="hidden space-y-4">
+        <section class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-sm font-semibold text-slate-100">Laporan TKT / LTKT (Transaksi Keuangan Tunai)</h4>
+            <span class="set-status num" id="comp-tkt-limit-badge">Batas: Rp 500.000.000</span>
+          </div>
+          <p class="text-[12px] text-slate-400">Transaksi tunai tunggal atau akumulasi harian per nasabah yang mencapai atau melewati batas LTKT PPATK.</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-comp-tkt-show" class="set-btn set-btn--primary">Tampilkan &amp; Cetak PDF</button>
+            <button type="button" id="btn-comp-tkt-excel" class="set-btn set-btn--secondary">Export Excel TKT</button>
+          </div>
+        </section>
+
+        <section class="space-y-2 pt-3 border-t border-navy-700">
+          <h4 class="text-sm font-semibold text-slate-100">Laporan TKM / LTKM (Transaksi Mencurigakan)</h4>
+          <p class="text-[12px] text-slate-400">Daftar transaksi yang ditandai mencurigakan oleh kasir beserta indikator perilaku/profil/KUPVA BB.</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-comp-tkm-show" class="set-btn set-btn--primary">Tampilkan &amp; Cetak PDF</button>
+            <button type="button" id="btn-comp-tkm-excel" class="set-btn set-btn--secondary">Export Excel TKM</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Tab 4: SIPESAT (PPATK New Customers) -->
+      <div id="comp-panel-sipesat" role="tabpanel" class="hidden space-y-4">
+        <p class="text-[12px] text-slate-400 leading-relaxed">
+          Data nasabah baru yang pertama kali bertransaksi pada rentang tanggal di bawah (Kode 1 = Perorangan, 2 = Badan Usaha). Atur ID PJK pada Pengaturan &gt; Kepatuhan BI.
+        </p>
+        <div class="flex flex-wrap items-end gap-2">
+          <div>
+            <label for="sipesat-start-date" class="pos-label">Dari tgl daftar</label>
+            <input type="date" id="sipesat-start-date" class="pos-input bg-navy-900 border border-navy-600 rounded-lg text-slate-100 !w-40">
+          </div>
+          <div>
+            <label for="sipesat-end-date" class="pos-label">Sampai tgl daftar</label>
+            <input type="date" id="sipesat-end-date" class="pos-input bg-navy-900 border border-navy-600 rounded-lg text-slate-100 !w-40">
+          </div>
+          <button type="button" id="btn-comp-sipesat-show" class="set-btn set-btn--primary">Tampilkan</button>
+          <button type="button" id="btn-comp-sipesat-excel" class="set-btn set-btn--secondary">Export Excel SIPESAT</button>
+        </div>
+        <div id="comp-sipesat-preview" class="overflow-x-auto border border-navy-700 rounded-xl bg-navy-900/50 text-xs">
+          <p class="p-3 text-slate-400">Pilih periode pendaftaran lalu klik "Tampilkan" untuk pratinjau data SIPESAT.</p>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -3456,11 +3699,11 @@
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
   <!-- Scripts -->
-  <script src="/pos/bluetooth-print.js?v=3.22"></script>
-  <script src="/pos/usb-print.js?v=3.22"></script>
-  <script src="/pos/serial-print.js?v=3.22"></script>
-  <script src="/pos/bridge-print.js?v=3.22"></script>
-  <script src="/pos/app.js?v=3.22"></script>
+  <script src="/pos/bluetooth-print.js?v=3.24"></script>
+  <script src="/pos/usb-print.js?v=3.24"></script>
+  <script src="/pos/serial-print.js?v=3.24"></script>
+  <script src="/pos/bridge-print.js?v=3.24"></script>
+  <script src="/pos/app.js?v=3.24"></script>
 
   <!-- Modal Tambah Data DTTOT -->
   <div id="modal-add-dttot" class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 hidden">
